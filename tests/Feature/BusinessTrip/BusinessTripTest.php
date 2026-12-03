@@ -2,6 +2,7 @@
 
 namespace Tests\Feature\BusinessTrip;
 
+use App\Models\ApprovalHistory;
 use App\Models\BusinessTrip;
 use App\Models\Office;
 use App\Models\Role;
@@ -16,9 +17,9 @@ class BusinessTripTest extends TestCase
     public function test_user_can_create_business_trip(): void
     {
         $user = $this->createUser('user');
-        $admin = $this->actingAs($user);
+        $hrd = $this->actingAs($user);
 
-        $response = $admin->post(route('business-trips.store'), [
+        $response = $hrd->post(route('business-trips.store'), [
             'start_date' => '2026-09-01',
             'end_date' => '2026-09-03',
             'destination' => 'Bandung Branch',
@@ -136,79 +137,79 @@ class BusinessTripTest extends TestCase
         $response->assertForbidden();
     }
 
-    public function test_admin_can_view_office_requests(): void
+    public function test_hrd_can_view_office_requests(): void
     {
         $office = $this->createOffice('JKT010', 'Jakarta');
-        $admin = $this->createUser('admin', ['office_id' => $office->id]);
+        $hrd = $this->createUser('hrd', ['office_id' => $office->id]);
         $user = $this->createUser('user', ['office_id' => $office->id]);
-        $this->createBusinessTrip($user);
+        $this->createBusinessTrip($user, ['current_stage' => 'hrd']);
 
-        $response = $this->actingAs($admin)->get(route('business-trips.index'));
+        $response = $this->actingAs($hrd)->get(route('business-trips.index', ['view' => 'my_approvals']));
 
         $response->assertOk()
             ->assertInertia(fn ($page) => $page
                 ->where('businessTrips.total', 1));
     }
 
-    public function test_admin_can_access_other_office(): void
+    public function test_hrd_can_access_other_office(): void
     {
         $officeA = $this->createOffice('JKT010', 'Jakarta');
         $officeB = $this->createOffice('BDO001', 'Bandung');
-        $admin = $this->createUser('admin', ['office_id' => $officeA->id]);
+        $hrd = $this->createUser('hrd', ['office_id' => $officeA->id]);
         $user = $this->createUser('user', ['office_id' => $officeB->id]);
-        $this->createBusinessTrip($user);
+        $this->createBusinessTrip($user, ['current_stage' => 'hrd']);
 
-        $response = $this->actingAs($admin)->get(route('business-trips.index'));
+        $response = $this->actingAs($hrd)->get(route('business-trips.index', ['view' => 'my_approvals']));
 
         $response->assertOk()
             ->assertInertia(fn ($page) => $page
                 ->where('businessTrips.total', 1));
     }
 
-    public function test_admin_can_approve_own_office_pending(): void
+    public function test_hrd_can_approve_own_office_pending(): void
     {
         $office = $this->createOffice('JKT010', 'Jakarta');
-        $admin = $this->createUser('admin', ['office_id' => $office->id]);
+        $hrd = $this->createUser('hrd', ['office_id' => $office->id]);
         $user = $this->createUser('user', ['office_id' => $office->id]);
-        $trip = $this->createBusinessTrip($user, ['status' => 'pending']);
+        $trip = $this->createBusinessTrip($user, ['status' => 'pending', 'current_stage' => 'hrd']);
 
-        $response = $this->actingAs($admin)->post(route('business-trips.approve', $trip->id));
+        $response = $this->actingAs($hrd)->post(route('business-trips.approve', $trip->id));
 
         $response->assertRedirect();
         $this->assertDatabaseHas('business_trips', [
             'id' => $trip->id,
             'status' => 'approved',
-            'approved_by' => $admin->id,
+            'approved_by' => $hrd->id,
         ]);
     }
 
-    public function test_admin_can_reject_own_office_pending(): void
+    public function test_hrd_can_reject_own_office_pending(): void
     {
         $office = $this->createOffice('JKT010', 'Jakarta');
-        $admin = $this->createUser('admin', ['office_id' => $office->id]);
+        $hrd = $this->createUser('hrd', ['office_id' => $office->id]);
         $user = $this->createUser('user', ['office_id' => $office->id]);
-        $trip = $this->createBusinessTrip($user, ['status' => 'pending']);
+        $trip = $this->createBusinessTrip($user, ['status' => 'pending', 'current_stage' => 'hrd']);
 
-        $response = $this->actingAs($admin)->post(route('business-trips.reject', $trip->id), [
+        $response = $this->actingAs($hrd)->post(route('business-trips.reject', $trip->id), [
             'approval_notes' => 'Not justified',
         ]);
 
         $response->assertRedirect();
         $this->assertDatabaseHas('business_trips', [
             'id' => $trip->id,
-            'status' => 'rejected',
+            'status' => 'revision',
             'approval_notes' => 'Not justified',
         ]);
     }
 
-    public function test_admin_cannot_approve_non_pending(): void
+    public function test_hrd_cannot_approve_non_pending(): void
     {
         $office = $this->createOffice('JKT010', 'Jakarta');
-        $admin = $this->createUser('admin', ['office_id' => $office->id]);
+        $hrd = $this->createUser('hrd', ['office_id' => $office->id]);
         $user = $this->createUser('user', ['office_id' => $office->id]);
         $trip = $this->createBusinessTrip($user, ['status' => 'approved']);
 
-        $response = $this->actingAs($admin)->post(route('business-trips.approve', $trip->id));
+        $response = $this->actingAs($hrd)->post(route('business-trips.approve', $trip->id));
 
         $response->assertForbidden();
     }
@@ -219,7 +220,7 @@ class BusinessTripTest extends TestCase
         $user = $this->createUser('user');
         $this->createBusinessTrip($user);
 
-        $response = $this->actingAs($superAdmin)->get(route('business-trips.index'));
+        $response = $this->actingAs($superAdmin)->get(route('business-trips.index', ['view' => 'my_approvals']));
 
         $response->assertOk()
             ->assertInertia(fn ($page) => $page
@@ -230,7 +231,7 @@ class BusinessTripTest extends TestCase
     {
         $superAdmin = $this->createUser('super_admin');
         $user = $this->createUser('user');
-        $trip = $this->createBusinessTrip($user, ['status' => 'pending']);
+        $trip = $this->createBusinessTrip($user, ['status' => 'pending', 'current_stage' => 'hrd']);
 
         $response = $this->actingAs($superAdmin)->post(route('business-trips.approve', $trip->id));
 
@@ -383,6 +384,79 @@ class BusinessTripTest extends TestCase
                 ->component('business-trips/create'));
     }
 
+    public function test_employee_business_trip_flows_from_manager_to_hrd(): void
+    {
+        $employee = $this->createUser('user');
+        $manager = $this->createUser('manager');
+        $hrd = $this->createUser('hrd');
+
+        $this->actingAs($employee)->post(route('business-trips.store'), [
+            'start_date' => '2026-09-01',
+            'end_date' => '2026-09-03',
+            'destination' => 'Bandung Branch',
+            'purpose' => 'Client meeting',
+        ])->assertRedirect();
+
+        $trip = BusinessTrip::query()->firstOrFail();
+
+        $this->assertSame('manager', $trip->current_stage);
+
+        $this->actingAs($manager)
+            ->post(route('business-trips.approve', $trip->id))
+            ->assertRedirect();
+
+        $this->assertSame('pending', $trip->fresh()->status);
+        $this->assertSame('hrd', $trip->fresh()->current_stage);
+
+        $this->actingAs($hrd)
+            ->post(route('business-trips.approve', $trip->id))
+            ->assertRedirect();
+
+        $this->assertSame('approved', $trip->fresh()->status);
+        $this->assertNull($trip->fresh()->current_stage);
+        $this->assertSame(
+            ['manager', 'hrd'],
+            ApprovalHistory::query()
+                ->where('approvable_type', BusinessTrip::class)
+                ->where('approvable_id', $trip->id)
+                ->orderBy('id')
+                ->pluck('stage')
+                ->all(),
+        );
+    }
+
+    public function test_manager_sees_and_approves_a_subordinate_business_trip(): void
+    {
+        $manager = $this->createUser('manager');
+        $subordinate = $this->createUser('user', ['supervisor_id' => $manager->id]);
+        $outsider = $this->createUser('user');
+        $trip = $this->createBusinessTrip($subordinate, [
+            'start_date' => '2026-09-01',
+            'end_date' => '2026-09-03',
+            'destination' => 'Subordinate trip',
+        ]);
+        $this->createBusinessTrip($outsider, [
+            'start_date' => '2026-09-05',
+            'end_date' => '2026-09-06',
+            'destination' => 'Outsider trip',
+        ]);
+
+        $response = $this->actingAs($manager)->get(route('business-trips.index', ['view' => 'my_approvals']));
+
+        $response->assertOk();
+        $response->assertInertia(fn ($page) => $page
+            ->where('businessTrips.total', 1)
+            ->where('businessTrips.data.0.destination', 'Subordinate trip')
+            ->where('can.manage', true));
+
+        $this->actingAs($manager)
+            ->post(route('business-trips.approve', $trip->id))
+            ->assertRedirect();
+
+        $this->assertSame('hrd', $trip->fresh()->current_stage);
+        $this->assertSame($manager->id, $trip->fresh()->approved_by);
+    }
+
     private function createOffice(string $code, string $name): Office
     {
         return Office::query()->create([
@@ -418,6 +492,7 @@ class BusinessTripTest extends TestCase
             'destination' => 'Jakarta Branch',
             'purpose' => 'Client meeting',
             'status' => 'pending',
+            'current_stage' => 'manager',
         ], ...$overrides]);
     }
 }

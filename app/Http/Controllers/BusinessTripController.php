@@ -23,18 +23,27 @@ class BusinessTripController extends Controller
         $this->authorize('viewAny', BusinessTrip::class);
         $user = $request->user();
         $status = $request->input('status');
+        $view = $request->input('view');
+        $view = in_array($view, ['my_requests', 'my_approvals'], true) ? $view : 'my_requests';
 
         return Inertia::render('business-trips/index', [
             'businessTrips' => $this->businessTripService->paginate($user, [
                 'search' => $request->input('search'),
                 'status' => is_string($status) ? $status : null,
+                'view' => $view,
             ]),
             'filters' => [
                 'search' => $request->input('search', ''),
                 'status' => is_string($status) ? $status : '',
+                'view' => $view,
             ],
             'can' => [
-                'manage' => $user->isSuperAdmin() || $user->isAdmin(),
+                // Same role set as BusinessTripPolicy::approve(); the per-request
+                // stage check still happens when the action is submitted.
+                'manage' => $user->isSuperAdmin()
+                    || $user->isManager()
+                    || $user->isHrd()
+                    || $user->isDirector(),
             ],
         ]);
     }

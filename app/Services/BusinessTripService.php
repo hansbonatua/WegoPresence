@@ -5,6 +5,7 @@ namespace App\Services;
 use App\Exceptions\BusinessTripException;
 use App\Models\BusinessTrip;
 use App\Models\User;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Pagination\LengthAwarePaginator;
 
 class BusinessTripService
@@ -33,6 +34,7 @@ class BusinessTripService
             'notes' => $data['notes'] ?? null,
             'attachment' => $data['attachment'] ?? null,
             'status' => 'pending',
+            'current_stage' => $this->initialStage($user),
         ]);
     }
 
@@ -44,11 +46,28 @@ class BusinessTripService
         return $businessTrip->refresh();
     }
 
+    /**
+     * Approve the business trip at its current stage and move it to the
+     * next stage owned by the requester's role.
+     */
     public function approve(User $user, BusinessTrip $businessTrip, ?string $notes = null): BusinessTrip
     {
         $this->assertPending($businessTrip);
+
+        $stage = $businessTrip->current_stage;
+
+        [$status, $nextStage] = $this->nextState($businessTrip, $stage);
+
+        $businessTrip->approvalHistories()->create([
+            'actor_id' => $user->id,
+            'stage' => $this->resolveStage($user, $stage),
+            'action' => 'approved',
+            'notes' => $notes,
+        ]);
+
         $businessTrip->update([
-            'status' => 'approved',
+            'status' => $status,
+            'current_stage' => $nextStage,
             'approved_by' => $user->id,
             'approval_notes' => $notes,
         ]);
@@ -56,11 +75,23 @@ class BusinessTripService
         return $businessTrip->refresh();
     }
 
+    /**
+     * Reject the business trip at its current stage. The request returns
+     * to the requester as `revision`, keeping the rejecting stage.
+     */
     public function reject(User $user, BusinessTrip $businessTrip, ?string $notes = null): BusinessTrip
     {
         $this->assertPending($businessTrip);
+
+        $businessTrip->approvalHistories()->create([
+            'actor_id' => $user->id,
+            'stage' => $this->resolveStage($user, $businessTrip->current_stage),
+            'action' => 'rejected',
+            'notes' => $notes,
+        ]);
+
         $businessTrip->update([
-            'status' => 'rejected',
+            'status' => 'revision',
             'approved_by' => $user->id,
             'approval_notes' => $notes,
         ]);
@@ -68,18 +99,27 @@ class BusinessTripService
         return $businessTrip->refresh();
     }
 
-    /** @param  array{search?: string|null, status?: string|null}  $filters */
+    /**
+     * Paginate business trips. The listing is split into two views:
+     * `my_requests` shows only the requester's own submissions, while
+     * `my_approvals` shows pending requests waiting at a stage the user
+     * handles and that the user does not own.
+     *
+     * @param  array{search?: string|null, status?: string|null, view?: string|null}  $filters
+     */
     public function paginate(User $user, array $filters = []): LengthAwarePaginator
     {
         $query = BusinessTrip::query()
-            ->with(['user:id,name,nip', 'approver:id,name'])
+            ->with([
+                'user:id,name,nip',
+                'approver:id,name',
+                'approvalHistories' => fn ($query) => $query
+                    ->with('actor:id,name')
+                    ->orderBy('id'),
+            ])
             ->latest();
 
-        if ($user->isSuperAdmin() || $user->isAdmin()) {
-            // Managers can see every business trip request across all offices.
-        } else {
-            $query->where('user_id', $user->id);
-        }
+        $this->applyViewScope($query, $user, $filters['view'] ?? 'my_requests');
 
         $search = $filters['search'] ?? null;
         if (filled($search)) {
@@ -101,6 +141,108 @@ class BusinessTripService
         return $query->paginate(10)->withQueryString();
     }
 
+    /**
+     * Apply the listing scope for the requested view. Requests never leave
+     * the requester's own rows; approvals only expose pending requests that
+     * are waiting at a stage the user is allowed to approve.
+     *
+     * @param  Builder<BusinessTrip>  $query
+     */
+    private function applyViewScope(Builder $query, User $user, string $view): void
+    {
+        if ($view !== 'my_approvals') {
+            $query->where('user_id', $user->id);
+
+            return;
+        }
+
+        $query->where('status', 'pending')
+            ->where('user_id', '!=', $user->id);
+
+        // Managers only handle requests from their own team.
+        if ($user->isManager()) {
+            $query->whereHas('user', function ($query) use ($user) {
+                $query->where('supervisor_id', $user->id);
+            });
+        }
+
+        $stages = $this->stageForRole($user);
+
+        if (is_array($stages)) {
+            $query->whereIn('current_stage', $stages);
+        } elseif ($stages) {
+            $query->where('current_stage', $stages);
+        } else {
+            $query->whereRaw('1 = 0');
+        }
+    }
+
+    /**
+     * The approval stage(s) a role can act on. A user without an approval
+     * role has none.
+     *
+     * @return array<int, string>|string|null
+     */
+    private function stageForRole(User $user): array|string|null
+    {
+        return match (true) {
+            $user->isSuperAdmin() => ['manager', 'hrd', 'director'],
+            $user->isManager() => 'manager',
+            $user->isHrd() => 'hrd',
+            $user->isDirector() => 'director',
+            default => null,
+        };
+    }
+
+    /**
+     * The first stage a new request enters, based on the requester's role.
+     */
+    private function initialStage(User $user): string
+    {
+        return match (true) {
+            $user->isUser() => 'manager',
+            $user->isManager() => 'hrd',
+            default => 'director',
+        };
+    }
+
+    /**
+     * Resolve the status and next stage after an approval.
+     *
+     * @return array{0: string, 1: string|null}
+     */
+    private function nextState(BusinessTrip $businessTrip, ?string $stage): array
+    {
+        if ($stage === 'manager') {
+            return ['pending', 'hrd'];
+        }
+
+        if ($stage === 'hrd' && $businessTrip->user?->isManager()) {
+            return ['pending', 'director'];
+        }
+
+        return ['approved', null];
+    }
+
+    /**
+     * Stage to record in the history. Legacy rows without a stage fall
+     * back to the actor's own stage.
+     */
+    private function resolveStage(User $user, ?string $stage): string
+    {
+        if ($stage !== null) {
+            return $stage;
+        }
+
+        return match (true) {
+            $user->isManager() => 'manager',
+            $user->isHrd() => 'hrd',
+            $user->isDirector() => 'director',
+            $user->isSuperAdmin() => 'super_admin',
+            default => 'user',
+        };
+    }
+
     private function assertPending(BusinessTrip $businessTrip): void
     {
         if ($businessTrip->status !== 'pending') {
@@ -115,7 +257,7 @@ class BusinessTripService
 
     private function isValidStatus(string $status): bool
     {
-        return in_array($status, ['pending', 'approved', 'rejected', 'cancelled'], true);
+        return in_array($status, ['pending', 'approved', 'rejected', 'cancelled', 'revision'], true);
     }
 
     /**

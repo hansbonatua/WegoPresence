@@ -16,7 +16,7 @@ class UserSeeder extends Seeder
     public function run(): void
     {
         $superAdminRole = Role::where('name', 'super_admin')->firstOrFail();
-        $adminRole = Role::where('name', 'admin')->firstOrFail();
+        $hrdRole = Role::where('name', 'hrd')->firstOrFail();
 
         $jakartaOffice = Office::where('office_code', 'JKT001')->firstOrFail();
 
@@ -39,13 +39,13 @@ class UserSeeder extends Seeder
             ]
         );
 
-        // Admin
+        // HRD
         User::firstOrCreate(
             [
                 'nip' => '010335',
             ],
             [
-                'role_id' => $adminRole->id,
+                'role_id' => $hrdRole->id,
                 'office_id' => $jakartaOffice->id,
                 'name' => 'Fetty Ang',
                 'position' => 'Asst Manager HRGA',
@@ -58,13 +58,13 @@ class UserSeeder extends Seeder
             ]
         );
 
-        // Admin
+        // HRD
         User::firstOrCreate(
             [
                 'nip' => '010178',
             ],
             [
-                'role_id' => $adminRole->id,
+                'role_id' => $hrdRole->id,
                 'office_id' => $jakartaOffice->id,
                 'name' => 'Keke Lerian Ariyanti',
                 'position' => 'HRGA Leader',

@@ -21,8 +21,10 @@ class PermissionPolicy
     public function view(User $user, Permission $permission): bool
     {
         return $user->isSuperAdmin()
-            || $user->isAdmin()
-            || $permission->user_id === $user->id;
+            || $user->isHrd()
+            || $permission->user_id === $user->id
+            || ($user->isManager() && $permission->user?->supervisor_id === $user->id)
+            || ($user->isDirector() && $permission->current_stage === 'director');
     }
 
     /**
@@ -46,8 +48,9 @@ class PermissionPolicy
      */
     public function approve(User $user, Permission $permission): bool
     {
-        return ($user->isSuperAdmin() || $user->isAdmin())
-            && $permission->status === 'pending';
+        return $permission->status === 'pending'
+            && $permission->user_id !== $user->id
+            && $this->handlesStage($user, $permission->current_stage);
     }
 
     /**
@@ -55,7 +58,23 @@ class PermissionPolicy
      */
     public function reject(User $user, Permission $permission): bool
     {
-        return ($user->isSuperAdmin() || $user->isAdmin())
-            && $permission->status === 'pending';
+        return $this->approve($user, $permission);
+    }
+
+    /**
+     * The role that owns the given stage. Super admins may act on any stage.
+     */
+    private function handlesStage(User $user, ?string $stage): bool
+    {
+        if ($user->isSuperAdmin()) {
+            return true;
+        }
+
+        return match ($stage) {
+            'manager' => $user->isManager(),
+            'hrd' => $user->isHrd(),
+            'director' => $user->isDirector(),
+            default => false,
+        };
     }
 }

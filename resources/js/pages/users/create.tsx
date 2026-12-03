@@ -2,14 +2,23 @@ import { Head } from '@inertiajs/react';
 import UserForm from '@/components/users/user-form';
 import Heading from '@/components/heading';
 import { create, index, store } from '@/routes/users';
-import type { OfficeResource, RoleResource } from '@/types';
+import type {
+    OfficeResource,
+    RoleResource,
+    SupervisorResource,
+} from '@/types';
 
 type CreateUserProps = {
     roles: RoleResource[];
     offices: OfficeResource[];
+    supervisors: SupervisorResource[];
 };
 
-export default function CreateUser({ roles, offices }: CreateUserProps) {
+export default function CreateUser({
+    roles,
+    offices,
+    supervisors,
+}: CreateUserProps) {
     return (
         <>
             <Head title="Create User" />
@@ -24,6 +33,7 @@ export default function CreateUser({ roles, offices }: CreateUserProps) {
                     mode="create"
                     roles={roles}
                     offices={offices}
+                    supervisors={supervisors}
                     action={store().url}
                     method="post"
                 />

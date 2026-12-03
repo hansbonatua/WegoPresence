@@ -105,6 +105,7 @@ class UserController extends Controller
         return Inertia::render('users/create', [
             'roles' => $this->assignableRoles(),
             'offices' => Office::orderBy('office_name')->get(['id', 'office_code', 'office_name']),
+            'supervisors' => $this->supervisors(),
         ]);
     }
 
@@ -133,6 +134,7 @@ class UserController extends Controller
             'user' => $user->load(['role:id,name', 'office:id,office_code,office_name']),
             'roles' => $this->assignableRoles(),
             'offices' => Office::orderBy('office_name')->get(['id', 'office_code', 'office_name']),
+            'supervisors' => $this->supervisors(),
         ]);
     }
 
@@ -204,6 +206,17 @@ class UserController extends Controller
         Inertia::flash('toast', ['type' => 'success', 'message' => __('Registration rejected.')]);
 
         return back();
+    }
+
+    /**
+     * Users that can be assigned as a direct supervisor (leader).
+     */
+    private function supervisors(): Collection
+    {
+        return User::query()
+            ->whereHas('role', fn ($query) => $query->whereIn('name', ['manager', 'hrd']))
+            ->orderBy('name')
+            ->get(['id', 'name', 'nip']);
     }
 
     /**

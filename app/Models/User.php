@@ -21,6 +21,7 @@ class User extends Authenticatable
     protected $fillable = [
         'role_id',
         'office_id',
+        'supervisor_id',
         'nip',
         'name',
         'position',
@@ -71,6 +72,22 @@ class User extends Authenticatable
     public function office(): BelongsTo
     {
         return $this->belongsTo(Office::class);
+    }
+
+    /**
+     * Direct supervisor (leader) of the user.
+     */
+    public function supervisor(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'supervisor_id');
+    }
+
+    /**
+     * Users whose direct supervisor is this user.
+     */
+    public function subordinates(): HasMany
+    {
+        return $this->hasMany(User::class, 'supervisor_id');
     }
 
     /**
@@ -126,9 +143,28 @@ class User extends Authenticatable
         return $this->role?->name === 'super_admin';
     }
 
+    /**
+     * Temporary bridge for modules that have not been migrated to the
+     * explicit roles yet. The leave module no longer relies on it.
+     */
     public function isAdmin(): bool
     {
-        return $this->role?->name === 'admin';
+        return in_array($this->role?->name, ['hrd', 'admin'], true);
+    }
+
+    public function isManager(): bool
+    {
+        return $this->role?->name === 'manager';
+    }
+
+    public function isHrd(): bool
+    {
+        return $this->role?->name === 'hrd';
+    }
+
+    public function isDirector(): bool
+    {
+        return $this->role?->name === 'director';
     }
 
     public function isUser(): bool

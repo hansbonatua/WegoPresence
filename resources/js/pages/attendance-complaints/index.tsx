@@ -31,12 +31,14 @@ import {
 } from '@/components/ui/select';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Spinner } from '@/components/ui/spinner';
+import { getApprovalTrail } from '@/lib/approval-trail';
 import { approve, cancel, create, index, reject } from '@/routes/attendance-complaints';
 import type {
     AttendanceComplaintCan,
     AttendanceComplaintFilters,
     AttendanceComplaintResource,
     AttendanceComplaintStatus,
+    AttendanceComplaintView,
     Paginated,
 } from '@/types';
 
@@ -53,10 +55,23 @@ const statusStyles: Record<AttendanceComplaintStatus, string> = {
         'border-transparent bg-green-100 text-green-700 dark:bg-green-900/40 dark:text-green-300',
     rejected:
         'border-transparent bg-red-100 text-red-700 dark:bg-red-900/40 dark:text-red-300',
+    revision:
+        'border-transparent bg-orange-100 text-orange-700 dark:bg-orange-900/40 dark:text-orange-300',
 };
 
 function capitalize(value: string): string {
     return value.charAt(0).toUpperCase() + value.slice(1);
+}
+
+function canReviewStage(
+    role: string | undefined,
+    stage: string | null,
+): boolean {
+    if (!stage) {
+        return false;
+    }
+
+    return role === 'super_admin' || role === stage;
 }
 
 function StatusBadge({ status }: { status: AttendanceComplaintStatus }) {
@@ -72,8 +87,11 @@ export default function AttendanceComplaintsIndex({
     filters,
     can,
 }: IndexProps) {
-    const currentUserId = usePage<{ auth: { user: { id: number } } }>().props
-        .auth.user.id;
+    const { user: currentUser, role } = usePage<{
+        auth: { user: { id: number }; role?: string };
+    }>().props.auth;
+    const currentUserId = currentUser.id;
+    const view: AttendanceComplaintView = filters.view ?? 'my_requests';
 
     const [search, setSearch] = useState(filters.search);
     const [status, setStatus] = useState<AttendanceComplaintStatus | ''>(
@@ -93,7 +111,11 @@ export default function AttendanceComplaintsIndex({
 
     useEffect(() => {
         const timeout = setTimeout(() => {
-            if (search === filters.search && status === filters.status) {
+            if (
+                search === filters.search &&
+                status === filters.status &&
+                view === filters.view
+            ) {
                 return;
             }
 
@@ -101,7 +123,11 @@ export default function AttendanceComplaintsIndex({
                 index(),
                 {
                     search: search || undefined,
-                    status: status || undefined,
+                    status:
+                        view === 'my_approvals'
+                            ? undefined
+                            : status || undefined,
+                    view,
                     page: 1,
                 },
                 {
@@ -114,7 +140,7 @@ export default function AttendanceComplaintsIndex({
         }, 300);
 
         return () => clearTimeout(timeout);
-    }, [search, status, filters.search, filters.status]);
+    }, [search, status, view, filters.search, filters.status, filters.view]);
 
     useEffect(() => {
         const stopStart = router.on('start', () => setIsLoading(true));
@@ -132,6 +158,35 @@ export default function AttendanceComplaintsIndex({
     ) {
         setApprovalNotes('');
         setToReview({ complaint, action });
+    }
+
+    function handleViewChange(nextView: AttendanceComplaintView) {
+        if (nextView === view) {
+            return;
+        }
+
+        if (nextView === 'my_approvals') {
+            setStatus('');
+        }
+
+        router.get(
+            index(),
+            {
+                search: search || undefined,
+                status:
+                    nextView === 'my_approvals'
+                        ? undefined
+                        : status || undefined,
+                view: nextView,
+                page: 1,
+            },
+            {
+                preserveState: true,
+                preserveScroll: true,
+                replace: true,
+                only: ['complaints', 'filters'],
+            },
+        );
     }
 
     function confirmReview() {
@@ -184,9 +239,11 @@ export default function AttendanceComplaintsIndex({
                     <Heading
                         title="Attendance Complaints"
                         description={
-                            can.manage
-                                ? 'Review and process attendance complaints'
-                                : 'Submit and track your attendance complaints'
+                            view === 'my_approvals'
+                                ? 'Review and process requests waiting for your approval'
+                                : can.manage
+                                  ? 'Review and process attendance complaints'
+                                  : 'Submit and track your attendance complaints'
                         }
                     />
 
@@ -196,6 +253,28 @@ export default function AttendanceComplaintsIndex({
                             Add Complaint
                         </Link>
                     </Button>
+                </div>
+
+                <div className="flex w-fit gap-2 rounded-lg bg-muted p-1">
+                    <Button
+                        variant={view === 'my_requests' ? 'default' : 'ghost'}
+                        aria-pressed={view === 'my_requests'}
+                        onClick={() => handleViewChange('my_requests')}
+                    >
+                        My Requests
+                    </Button>
+
+                    {can.manage && (
+                        <Button
+                            variant={
+                                view === 'my_approvals' ? 'default' : 'ghost'
+                            }
+                            aria-pressed={view === 'my_approvals'}
+                            onClick={() => handleViewChange('my_approvals')}
+                        >
+                            My Approvals
+                        </Button>
+                    )}
                 </div>
 
                 <Card>
@@ -210,7 +289,7 @@ export default function AttendanceComplaintsIndex({
                         </div>
 
                         <div className="flex w-full flex-col gap-2 sm:max-w-md sm:flex-row">
-                            {can.manage && (
+                            {can.manage && view === 'my_requests' && (
                                 <Select
                                     value={status}
                                     onValueChange={(value) =>
@@ -234,6 +313,7 @@ export default function AttendanceComplaintsIndex({
                                                 'pending',
                                                 'approved',
                                                 'rejected',
+                                                'revision',
                                             ] as AttendanceComplaintStatus[]
                                         ).map((item) => (
                                             <SelectItem
@@ -335,7 +415,14 @@ export default function AttendanceComplaintsIndex({
                                                 complaint.status === 'pending';
                                             const canReview =
                                                 can.manage &&
-                                                complaint.status === 'pending';
+                                                complaint.status ===
+                                                    'pending' &&
+                                                canReviewStage(
+                                                    role,
+                                                    complaint.current_stage,
+                                                );
+                                            const trail =
+                                                getApprovalTrail(complaint);
 
                                             return (
                                                 <tr
@@ -381,6 +468,11 @@ export default function AttendanceComplaintsIndex({
                                                                 complaint.status
                                                             }
                                                         />
+                                                        {trail && (
+                                                            <div className="mt-1 text-xs text-muted-foreground">
+                                                                {trail}
+                                                            </div>
+                                                        )}
                                                     </td>
                                                     <td className="px-4 py-3 text-muted-foreground">
                                                         {complaint.created_at?.slice(
@@ -592,6 +684,12 @@ export default function AttendanceComplaintsIndex({
                             )}
                         </DialogDescription>
                     </DialogHeader>
+
+                    {toReview?.complaint.current_stage && (
+                        <p className="text-sm text-muted-foreground">
+                            Tahap: {toReview.complaint.current_stage}
+                        </p>
+                    )}
 
                     <div className="grid gap-2">
                         <Label htmlFor="approval_notes">

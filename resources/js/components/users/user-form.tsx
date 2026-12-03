@@ -17,6 +17,7 @@ import { index } from '@/routes/users';
 import type {
     OfficeResource,
     RoleResource,
+    SupervisorResource,
     UserResource,
     UserStatus,
 } from '@/types';
@@ -24,6 +25,7 @@ import type {
 type UserFormData = {
     role_id: string;
     office_id: string;
+    supervisor_id: string;
     nip: string;
     name: string;
     position: string;
@@ -41,6 +43,7 @@ type UserFormProps = {
     user?: UserResource;
     roles: RoleResource[];
     offices: OfficeResource[];
+    supervisors: SupervisorResource[];
     action: string;
     method: 'post' | 'put';
 };
@@ -76,6 +79,7 @@ export default function UserForm({
     user,
     roles,
     offices,
+    supervisors,
     action,
     method,
 }: UserFormProps) {
@@ -84,6 +88,9 @@ export default function UserForm({
     const form = useForm<UserFormData>({
         role_id: user ? String(user.role_id) : '',
         office_id: user ? String(user.office_id) : '',
+        supervisor_id: user?.supervisor_id
+            ? String(user.supervisor_id)
+            : '',
         nip: user?.nip ?? '',
         name: user?.name ?? '',
         position: user?.position ?? '',
@@ -103,6 +110,9 @@ export default function UserForm({
             ...data,
             role_id: Number(data.role_id),
             office_id: Number(data.office_id),
+            supervisor_id: data.supervisor_id
+                ? Number(data.supervisor_id)
+                : null,
         }));
 
         if (method === 'put') {
@@ -174,6 +184,46 @@ export default function UserForm({
                                         value={String(office.id)}
                                     >
                                         {office.office_name} ({office.office_code})
+                                    </SelectItem>
+                                ))}
+                            </SelectContent>
+                        </Select>
+                    </Field>
+
+                    <Field
+                        label="Direct Supervisor (Leader)"
+                        htmlFor="supervisor_id"
+                        error={form.errors.supervisor_id}
+                    >
+                        <Select
+                            value={form.data.supervisor_id || 'none'}
+                            onValueChange={(value) =>
+                                form.setData(
+                                    'supervisor_id',
+                                    value === 'none' ? '' : value,
+                                )
+                            }
+                        >
+                            <SelectTrigger
+                                id="supervisor_id"
+                                className="w-full"
+                                aria-invalid={!!form.errors.supervisor_id}
+                            >
+                                <SelectValue placeholder="Select a supervisor" />
+                            </SelectTrigger>
+                            <SelectContent>
+                                <SelectItem value="none">
+                                    No direct supervisor
+                                </SelectItem>
+                                {supervisors.map((supervisor) => (
+                                    <SelectItem
+                                        key={supervisor.id}
+                                        value={String(supervisor.id)}
+                                    >
+                                        {supervisor.name}
+                                        {supervisor.nip
+                                            ? ` (${supervisor.nip})`
+                                            : ''}
                                     </SelectItem>
                                 ))}
                             </SelectContent>

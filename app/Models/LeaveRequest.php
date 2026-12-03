@@ -4,6 +4,7 @@ namespace App\Models;
 
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\MorphMany;
 use Illuminate\Database\Eloquent\SoftDeletes;
 
 class LeaveRequest extends Model
@@ -16,6 +17,7 @@ class LeaveRequest extends Model
         'end_date',
         'reason',
         'status',
+        'current_stage',
         'approved_by',
         'approval_notes',
     ];
@@ -43,7 +45,15 @@ class LeaveRequest extends Model
     }
 
     /**
-     * User who approved the sick leave.
+     * Per-stage approval decisions recorded for this request.
+     */
+    public function approvalHistories(): MorphMany
+    {
+        return $this->morphMany(ApprovalHistory::class, 'approvable')->orderBy('id');
+    }
+
+    /**
+     * User who approved the leave request.
      */
     public function approver(): BelongsTo
     {

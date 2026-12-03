@@ -2,15 +2,26 @@ import { Head } from '@inertiajs/react';
 import UserForm from '@/components/users/user-form';
 import Heading from '@/components/heading';
 import { edit, index, update } from '@/routes/users';
-import type { OfficeResource, RoleResource, UserResource } from '@/types';
+import type {
+    OfficeResource,
+    RoleResource,
+    SupervisorResource,
+    UserResource,
+} from '@/types';
 
 type EditUserProps = {
     user: UserResource;
     roles: RoleResource[];
     offices: OfficeResource[];
+    supervisors: SupervisorResource[];
 };
 
-export default function EditUser({ user, roles, offices }: EditUserProps) {
+export default function EditUser({
+    user,
+    roles,
+    offices,
+    supervisors,
+}: EditUserProps) {
     return (
         <>
             <Head title={`Edit ${user.name}`} />
@@ -26,6 +37,7 @@ export default function EditUser({ user, roles, offices }: EditUserProps) {
                     user={user}
                     roles={roles}
                     offices={offices}
+                    supervisors={supervisors}
                     action={update({ user: user.id }).url}
                     method="put"
                 />

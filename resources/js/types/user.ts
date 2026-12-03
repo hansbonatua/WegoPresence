@@ -11,10 +11,17 @@ export type OfficeResource = {
     office_name: string;
 };
 
+export type SupervisorResource = {
+    id: number;
+    name: string;
+    nip: string | null;
+};
+
 export type UserResource = {
     id: number;
     role_id: number;
     office_id: number;
+    supervisor_id: number | null;
     nip: string | null;
     name: string;
     position: string;

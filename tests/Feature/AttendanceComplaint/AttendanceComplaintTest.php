@@ -3,6 +3,7 @@
 namespace Tests\Feature\AttendanceComplaint;
 
 use App\Exceptions\AttendanceComplaintException;
+use App\Models\ApprovalHistory;
 use App\Models\Attendance;
 use App\Models\AttendanceComplaint;
 use App\Models\Office;
@@ -227,7 +228,7 @@ class AttendanceComplaintTest extends TestCase
     {
         $owner = $this->createUser('user');
         $other = $this->createUser('user');
-        $complaint = $this->createComplaint($owner, $this->createAttendance($owner));
+        $complaint = $this->createComplaint($owner, $this->createAttendance($owner), ['current_stage' => 'hrd']);
 
         $response = $this->actingAs($other)
             ->post(route('attendance-complaints.cancel', $complaint));
@@ -240,7 +241,7 @@ class AttendanceComplaintTest extends TestCase
     {
         $owner = $this->createUser('user');
         $user = $this->createUser('user');
-        $complaint = $this->createComplaint($owner, $this->createAttendance($owner));
+        $complaint = $this->createComplaint($owner, $this->createAttendance($owner), ['current_stage' => 'hrd']);
 
         $this->actingAs($user)
             ->post(route('attendance-complaints.approve', $complaint))
@@ -250,7 +251,7 @@ class AttendanceComplaintTest extends TestCase
             ->assertForbidden();
     }
 
-    public function test_admin_can_view_complaints_from_all_offices(): void
+    public function test_hrd_can_view_complaints_from_all_offices(): void
     {
         $officeA = $this->factoryOffice();
         $officeB = Office::query()->create([
@@ -263,12 +264,12 @@ class AttendanceComplaintTest extends TestCase
 
         $staffA = $this->createUser('user', ['office_id' => $officeA->id]);
         $staffB = $this->createUser('user', ['office_id' => $officeB->id]);
-        $admin = $this->createUser('admin', ['office_id' => $officeA->id]);
+        $hrd = $this->createUser('hrd', ['office_id' => $officeA->id]);
 
-        $this->createComplaint($staffA, $this->createAttendance($staffA), ['complaint_reason' => 'Office A complaint']);
-        $this->createComplaint($staffB, $this->createAttendance($staffB), ['complaint_reason' => 'Office B complaint']);
+        $this->createComplaint($staffA, $this->createAttendance($staffA), ['complaint_reason' => 'Office A complaint', 'current_stage' => 'hrd']);
+        $this->createComplaint($staffB, $this->createAttendance($staffB), ['complaint_reason' => 'Office B complaint', 'current_stage' => 'hrd']);
 
-        $response = $this->actingAs($admin)->get(route('attendance-complaints.index'));
+        $response = $this->actingAs($hrd)->get(route('attendance-complaints.index', ['view' => 'my_approvals']));
 
         $response->assertOk();
         $response->assertInertia(fn ($page) => $page
@@ -279,7 +280,7 @@ class AttendanceComplaintTest extends TestCase
                 ->isEmpty()));
     }
 
-    public function test_admin_can_approve_complaint_from_another_office(): void
+    public function test_hrd_can_approve_complaint_from_another_office(): void
     {
         $officeA = $this->factoryOffice();
         $officeB = Office::query()->create([
@@ -291,23 +292,23 @@ class AttendanceComplaintTest extends TestCase
         ]);
 
         $staffB = $this->createUser('user', ['office_id' => $officeB->id]);
-        $admin = $this->createUser('admin', ['office_id' => $officeA->id]);
-        $complaint = $this->createComplaint($staffB, $this->createAttendance($staffB));
+        $hrd = $this->createUser('hrd', ['office_id' => $officeA->id]);
+        $complaint = $this->createComplaint($staffB, $this->createAttendance($staffB), ['current_stage' => 'hrd']);
 
-        $response = $this->actingAs($admin)
+        $response = $this->actingAs($hrd)
             ->post(route('attendance-complaints.approve', $complaint));
 
         $response->assertRedirect();
         $this->assertSame('approved', $complaint->fresh()->status);
     }
 
-    public function test_admin_can_approve_complaint_with_notes(): void
+    public function test_hrd_can_approve_complaint_with_notes(): void
     {
         $owner = $this->createUser('user');
-        $admin = $this->createUser('admin');
-        $complaint = $this->createComplaint($owner, $this->createAttendance($owner));
+        $hrd = $this->createUser('hrd');
+        $complaint = $this->createComplaint($owner, $this->createAttendance($owner), ['current_stage' => 'hrd']);
 
-        $response = $this->actingAs($admin)
+        $response = $this->actingAs($hrd)
             ->post(route('attendance-complaints.approve', $complaint), [
                 'approval_notes' => 'Verified with CCTV',
             ]);
@@ -317,17 +318,17 @@ class AttendanceComplaintTest extends TestCase
         $fresh = $complaint->fresh();
 
         $this->assertSame('approved', $fresh->status);
-        $this->assertSame($admin->id, $fresh->approved_by);
+        $this->assertSame($hrd->id, $fresh->approved_by);
         $this->assertSame('Verified with CCTV', $fresh->approval_notes);
     }
 
-    public function test_admin_can_reject_complaint_with_notes(): void
+    public function test_hrd_can_reject_complaint_with_notes(): void
     {
         $owner = $this->createUser('user');
-        $admin = $this->createUser('admin');
-        $complaint = $this->createComplaint($owner, $this->createAttendance($owner));
+        $hrd = $this->createUser('hrd');
+        $complaint = $this->createComplaint($owner, $this->createAttendance($owner), ['current_stage' => 'hrd']);
 
-        $response = $this->actingAs($admin)
+        $response = $this->actingAs($hrd)
             ->post(route('attendance-complaints.reject', $complaint), [
                 'approval_notes' => 'No evidence provided',
             ]);
@@ -336,40 +337,40 @@ class AttendanceComplaintTest extends TestCase
 
         $fresh = $complaint->fresh();
 
-        $this->assertSame('rejected', $fresh->status);
-        $this->assertSame($admin->id, $fresh->approved_by);
+        $this->assertSame('revision', $fresh->status);
+        $this->assertSame($hrd->id, $fresh->approved_by);
         $this->assertSame('No evidence provided', $fresh->approval_notes);
     }
 
     public function test_approval_notes_are_optional(): void
     {
         $owner = $this->createUser('user');
-        $admin = $this->createUser('admin');
-        $complaint = $this->createComplaint($owner, $this->createAttendance($owner));
+        $hrd = $this->createUser('hrd');
+        $complaint = $this->createComplaint($owner, $this->createAttendance($owner), ['current_stage' => 'hrd']);
 
-        $this->actingAs($admin)
+        $this->actingAs($hrd)
             ->post(route('attendance-complaints.approve', $complaint));
 
         $fresh = $complaint->fresh();
 
         $this->assertSame('approved', $fresh->status);
-        $this->assertSame($admin->id, $fresh->approved_by);
+        $this->assertSame($hrd->id, $fresh->approved_by);
         $this->assertNull($fresh->approval_notes);
     }
 
     public function test_final_status_cannot_be_modified_again(): void
     {
         $owner = $this->createUser('user');
-        $admin = $this->createUser('admin');
-        $complaint = $this->createComplaint($owner, $this->createAttendance($owner));
+        $hrd = $this->createUser('hrd');
+        $complaint = $this->createComplaint($owner, $this->createAttendance($owner), ['current_stage' => 'hrd']);
 
-        $this->actingAs($admin)
+        $this->actingAs($hrd)
             ->post(route('attendance-complaints.approve', $complaint));
 
-        $this->actingAs($admin)
+        $this->actingAs($hrd)
             ->post(route('attendance-complaints.approve', $complaint))
             ->assertForbidden();
-        $this->actingAs($admin)
+        $this->actingAs($hrd)
             ->post(route('attendance-complaints.reject', $complaint))
             ->assertForbidden();
         $this->actingAs($owner)
@@ -383,11 +384,11 @@ class AttendanceComplaintTest extends TestCase
     {
         $userA = $this->createUser('user');
         $userB = $this->createUser('user');
-        $complaintA = $this->createComplaint($userA, $this->createAttendance($userA));
+        $complaintA = $this->createComplaint($userA, $this->createAttendance($userA), ['current_stage' => 'hrd']);
         $this->createComplaint($userB, $this->createAttendance($userB));
         $superAdmin = $this->createUser('super_admin');
 
-        $response = $this->actingAs($superAdmin)->get(route('attendance-complaints.index'));
+        $response = $this->actingAs($superAdmin)->get(route('attendance-complaints.index', ['view' => 'my_approvals']));
 
         $response->assertOk();
         $response->assertInertia(fn ($page) => $page
@@ -403,10 +404,10 @@ class AttendanceComplaintTest extends TestCase
     {
         $owner = $this->createUser('user');
         $attendance = $this->createAttendance($owner, ['attendance_status' => 'late']);
-        $admin = $this->createUser('admin');
-        $complaint = $this->createComplaint($owner, $attendance);
+        $hrd = $this->createUser('hrd');
+        $complaint = $this->createComplaint($owner, $attendance, ['current_stage' => 'hrd']);
 
-        $this->actingAs($admin)
+        $this->actingAs($hrd)
             ->post(route('attendance-complaints.approve', $complaint));
 
         $this->assertSame('late', $attendance->fresh()->attendance_status);
@@ -417,31 +418,30 @@ class AttendanceComplaintTest extends TestCase
     {
         $userA = $this->createUser('user', ['name' => 'Budi Santoso', 'nip' => '1234567890']);
         $userB = $this->createUser('user', ['name' => 'Siti Aminah', 'nip' => '9876543210']);
-        $this->createComplaint($userA, $this->createAttendance($userA), ['complaint_reason' => 'Wrong check-in time']);
-        $this->createComplaint($userB, $this->createAttendance($userB), ['complaint_reason' => 'Missing check-out']);
-        $admin = $this->createUser('admin');
+        $this->createComplaint($userA, $this->createAttendance($userA), ['complaint_reason' => 'Wrong check-in time', 'current_stage' => 'hrd']);
+        $this->createComplaint($userB, $this->createAttendance($userB), ['complaint_reason' => 'Missing check-out', 'current_stage' => 'hrd']);
+        $hrd = $this->createUser('hrd');
 
-        $response = $this->actingAs($admin)
-            ->get(route('attendance-complaints.index', ['search' => 'budi']));
+        $response = $this->actingAs($hrd)
+            ->get(route('attendance-complaints.index', ['search' => 'budi', 'view' => 'my_approvals']));
 
         $response->assertInertia(fn ($page) => $page
             ->where('complaints.total', 1));
 
-        $response = $this->actingAs($admin)
-            ->get(route('attendance-complaints.index', ['search' => 'missing']));
+        $response = $this->actingAs($hrd)
+            ->get(route('attendance-complaints.index', ['search' => 'missing', 'view' => 'my_approvals']));
 
         $response->assertInertia(fn ($page) => $page
             ->where('complaints.total', 1));
     }
 
-    public function test_status_filter_works(): void
+    public function test_status_filter_works_on_own_requests(): void
     {
-        $user = $this->createUser('user');
-        $this->createComplaint($user, $this->createAttendance($user));
-        $this->createComplaint($user, $this->createAttendance($user), ['status' => 'approved']);
-        $admin = $this->createUser('admin');
+        $hrd = $this->createUser('hrd');
+        $this->createComplaint($hrd, $this->createAttendance($hrd));
+        $this->createComplaint($hrd, $this->createAttendance($hrd), ['status' => 'approved']);
 
-        $response = $this->actingAs($admin)
+        $response = $this->actingAs($hrd)
             ->get(route('attendance-complaints.index', ['status' => 'approved']));
 
         $response->assertInertia(fn ($page) => $page
@@ -452,15 +452,16 @@ class AttendanceComplaintTest extends TestCase
     public function test_complaints_are_paginated_by_ten(): void
     {
         $user = $this->createUser('user');
-        $admin = $this->createUser('admin');
+        $hrd = $this->createUser('hrd');
 
         for ($i = 0; $i < 12; $i++) {
             $this->createComplaint($user, $this->createAttendance($user), [
                 'complaint_reason' => 'Complaint number '.$i,
+                'current_stage' => 'hrd',
             ]);
         }
 
-        $response = $this->actingAs($admin)->get(route('attendance-complaints.index'));
+        $response = $this->actingAs($hrd)->get(route('attendance-complaints.index', ['view' => 'my_approvals']));
 
         $response->assertOk();
         $response->assertInertia(fn ($page) => $page
@@ -473,12 +474,12 @@ class AttendanceComplaintTest extends TestCase
     public function test_cancelled_complaint_is_not_counted_as_pending_approval(): void
     {
         $owner = $this->createUser('user');
-        $admin = $this->createUser('admin');
-        $complaint = $this->createComplaint($owner, $this->createAttendance($owner));
+        $hrd = $this->createUser('hrd');
+        $complaint = $this->createComplaint($owner, $this->createAttendance($owner), ['current_stage' => 'hrd']);
 
         app(AttendanceComplaintService::class)->cancel($owner, $complaint);
 
-        $data = app(DashboardService::class)->getDashboardData($admin);
+        $data = app(DashboardService::class)->getDashboardData($hrd);
         $pending = collect($data['cards'])->firstWhere('id', 'pending_approval');
 
         $this->assertSame(0, $pending['value']);
@@ -487,17 +488,17 @@ class AttendanceComplaintTest extends TestCase
     public function test_dashboard_pending_changes_after_complaint_approval(): void
     {
         $owner = $this->createUser('user');
-        $admin = $this->createUser('admin');
-        $complaint = $this->createComplaint($owner, $this->createAttendance($owner));
+        $hrd = $this->createUser('hrd');
+        $complaint = $this->createComplaint($owner, $this->createAttendance($owner), ['current_stage' => 'hrd']);
 
-        $before = app(DashboardService::class)->getDashboardData($admin);
+        $before = app(DashboardService::class)->getDashboardData($hrd);
         $pendingBefore = collect($before['cards'])->firstWhere('id', 'pending_approval');
 
         $this->assertSame(1, $pendingBefore['value']);
 
-        app(AttendanceComplaintService::class)->approve($admin, $complaint);
+        app(AttendanceComplaintService::class)->approve($hrd, $complaint);
 
-        $after = app(DashboardService::class)->getDashboardData($admin);
+        $after = app(DashboardService::class)->getDashboardData($hrd);
         $pendingAfter = collect($after['cards'])->firstWhere('id', 'pending_approval');
 
         $this->assertSame(0, $pendingAfter['value']);
@@ -506,10 +507,10 @@ class AttendanceComplaintTest extends TestCase
     public function test_complaint_appears_in_dashboard_recent_activity(): void
     {
         $owner = $this->createUser('user');
-        $admin = $this->createUser('admin');
+        $hrd = $this->createUser('hrd');
         $this->createComplaint($owner, $this->createAttendance($owner));
 
-        $data = app(DashboardService::class)->getDashboardData($admin);
+        $data = app(DashboardService::class)->getDashboardData($hrd);
 
         $activity = collect($data['activities'])->firstWhere('type', 'complaint');
 
@@ -521,7 +522,7 @@ class AttendanceComplaintTest extends TestCase
     {
         $owner = $this->createUser('user');
         $attacker = $this->createUser('user');
-        $complaint = $this->createComplaint($owner, $this->createAttendance($owner));
+        $complaint = $this->createComplaint($owner, $this->createAttendance($owner), ['current_stage' => 'hrd']);
 
         $this->actingAs($attacker)
             ->post(route('attendance-complaints.cancel', $complaint))
@@ -539,10 +540,10 @@ class AttendanceComplaintTest extends TestCase
     public function test_service_rejects_modifying_finalized_complaint(): void
     {
         $owner = $this->createUser('user');
-        $admin = $this->createUser('admin');
-        $complaint = $this->createComplaint($owner, $this->createAttendance($owner));
+        $hrd = $this->createUser('hrd');
+        $complaint = $this->createComplaint($owner, $this->createAttendance($owner), ['current_stage' => 'hrd']);
 
-        app(AttendanceComplaintService::class)->approve($admin, $complaint);
+        app(AttendanceComplaintService::class)->approve($hrd, $complaint);
 
         $this->expectException(AttendanceComplaintException::class);
 
@@ -553,15 +554,98 @@ class AttendanceComplaintTest extends TestCase
     {
         $owner = $this->createUser('user');
         $other = $this->createUser('user');
-        $admin = $this->createUser('admin');
-        $complaint = $this->createComplaint($owner, $this->createAttendance($owner));
+        $hrd = $this->createUser('hrd');
+        $complaint = $this->createComplaint($owner, $this->createAttendance($owner), ['current_stage' => 'hrd']);
 
         $this->assertFalse(Gate::forUser($other)->allows('view', $complaint));
         $this->assertTrue(Gate::forUser($owner)->allows('view', $complaint));
-        $this->assertTrue(Gate::forUser($admin)->allows('view', $complaint));
+        $this->assertTrue(Gate::forUser($hrd)->allows('view', $complaint));
         $this->assertTrue(Gate::forUser($owner)->allows('cancel', $complaint));
         $this->assertFalse(Gate::forUser($owner)->allows('approve', $complaint));
-        $this->assertTrue(Gate::forUser($admin)->allows('approve', $complaint));
+        $this->assertTrue(Gate::forUser($hrd)->allows('approve', $complaint));
+    }
+
+    public function test_employee_complaint_flows_from_manager_to_hrd(): void
+    {
+        $employee = $this->createUser('user');
+        $manager = $this->createUser('manager');
+        $hrd = $this->createUser('hrd');
+        $attendance = $this->createAttendance($employee);
+
+        $this->actingAs($employee)->post(route('attendance-complaints.store'), [
+            'attendance_id' => $attendance->id,
+            'complaint_reason' => 'Late flag is wrong.',
+        ])->assertRedirect();
+
+        $complaint = AttendanceComplaint::query()->firstOrFail();
+
+        $this->assertSame('manager', $complaint->current_stage);
+
+        $this->actingAs($manager)
+            ->post(route('attendance-complaints.approve', $complaint))
+            ->assertRedirect();
+
+        $this->assertSame('pending', $complaint->fresh()->status);
+        $this->assertSame('hrd', $complaint->fresh()->current_stage);
+
+        $this->actingAs($hrd)
+            ->post(route('attendance-complaints.approve', $complaint))
+            ->assertRedirect();
+
+        $this->assertSame('approved', $complaint->fresh()->status);
+        $this->assertNull($complaint->fresh()->current_stage);
+        $this->assertSame(
+            ['manager', 'hrd'],
+            ApprovalHistory::query()
+                ->where('approvable_type', AttendanceComplaint::class)
+                ->where('approvable_id', $complaint->id)
+                ->orderBy('id')
+                ->pluck('stage')
+                ->all(),
+        );
+    }
+
+    public function test_manager_sees_and_approves_a_subordinate_complaint(): void
+    {
+        $manager = $this->createUser('manager');
+        $subordinate = $this->createUser('user', ['supervisor_id' => $manager->id]);
+        $outsider = $this->createUser('user');
+        $complaint = $this->createComplaint($subordinate, $this->createAttendance($subordinate), [
+            'complaint_reason' => 'Subordinate complaint',
+        ]);
+        $this->createComplaint($outsider, $this->createAttendance($outsider), [
+            'complaint_reason' => 'Outsider complaint',
+        ]);
+
+        $response = $this->actingAs($manager)->get(route('attendance-complaints.index', ['view' => 'my_approvals']));
+
+        $response->assertOk();
+        $response->assertInertia(fn ($page) => $page
+            ->where('complaints.total', 1)
+            ->where('complaints.data.0.complaint_reason', 'Subordinate complaint')
+            ->where('can.manage', true));
+
+        $this->actingAs($manager)
+            ->post(route('attendance-complaints.approve', $complaint))
+            ->assertRedirect();
+
+        $this->assertSame('hrd', $complaint->fresh()->current_stage);
+        $this->assertSame($manager->id, $complaint->fresh()->approved_by);
+    }
+
+    public function test_complaint_owner_cannot_approve_their_own_complaint(): void
+    {
+        $manager = $this->createUser('manager');
+        $complaint = $this->createComplaint($manager, $this->createAttendance($manager), [
+            'current_stage' => 'manager',
+        ]);
+
+        $this->actingAs($manager)
+            ->post(route('attendance-complaints.approve', $complaint))
+            ->assertForbidden();
+
+        $this->assertSame('pending', $complaint->fresh()->status);
+        $this->assertDatabaseCount('approval_histories', 0);
     }
 
     /**
@@ -617,6 +701,7 @@ class AttendanceComplaintTest extends TestCase
             'user_id' => $user->id,
             'complaint_reason' => 'I forgot to check in.',
             'status' => 'pending',
+            'current_stage' => 'manager',
         ], ...$overrides]);
     }
 }

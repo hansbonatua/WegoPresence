@@ -1,4 +1,10 @@
-export type AttendanceComplaintStatus = 'pending' | 'approved' | 'rejected';
+import type { ApprovalHistoryResource } from './leave';
+
+export type AttendanceComplaintStatus =
+    | 'pending'
+    | 'approved'
+    | 'rejected'
+    | 'revision';
 
 export type AttendanceComplaintResource = {
     id: number;
@@ -6,7 +12,9 @@ export type AttendanceComplaintResource = {
     user_id: number;
     complaint_reason: string;
     status: AttendanceComplaintStatus;
+    current_stage: string | null;
     approval_notes: string | null;
+    approval_histories?: ApprovalHistoryResource[];
     user?: {
         id: number;
         name: string;
@@ -34,9 +42,12 @@ export type AttendanceComplaintResource = {
     updated_at: string;
 };
 
+export type AttendanceComplaintView = 'my_requests' | 'my_approvals';
+
 export type AttendanceComplaintFilters = {
     search: string;
     status: AttendanceComplaintStatus | '';
+    view: AttendanceComplaintView;
 };
 
 export type AttendanceComplaintCan = {

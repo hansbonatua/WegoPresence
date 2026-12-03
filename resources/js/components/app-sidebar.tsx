@@ -38,7 +38,13 @@ export function AppSidebar() {
     const { isMobile, state, open, openMobile, setOpen, setOpenMobile } =
         useSidebar();
     const isCollapsed = !isMobile && state === 'collapsed';
-    const isManager = auth.role === 'admin' || auth.role === 'super_admin';
+    const canManageAttendance =
+        auth.role === 'hrd' ||
+        auth.role === 'manager' ||
+        auth.role === 'director' ||
+        auth.role === 'super_admin';
+    const canManageUsers =
+        auth.role === 'hrd' || auth.role === 'super_admin';
 
     const mainNavItems: NavItem[] = [
         {
@@ -51,7 +57,7 @@ export function AppSidebar() {
             href: attendanceIndex(),
             icon: CalendarCheck,
         },
-        ...(isManager
+        ...(canManageAttendance
             ? [
                   {
                       title: 'Attendance Recap',
@@ -60,7 +66,7 @@ export function AppSidebar() {
                   },
               ]
             : []),
-        ...(isManager
+        ...(canManageAttendance
             ? [
                   {
                       title: 'Attendance Summary',
@@ -94,7 +100,7 @@ export function AppSidebar() {
             href: attendanceComplaintsIndex(),
             icon: MessageSquareWarning,
         },
-        ...(isManager
+        ...(canManageUsers
             ? [
                   {
                       title: 'Users',

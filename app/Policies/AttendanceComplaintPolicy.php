@@ -21,8 +21,10 @@ class AttendanceComplaintPolicy
     public function view(User $user, AttendanceComplaint $complaint): bool
     {
         return $user->isSuperAdmin()
-            || $this->managesComplaint($user, $complaint)
-            || $complaint->user_id === $user->id;
+            || $user->isHrd()
+            || $complaint->user_id === $user->id
+            || ($user->isManager() && $complaint->user?->supervisor_id === $user->id)
+            || ($user->isDirector() && $complaint->current_stage === 'director');
     }
 
     /**
@@ -42,12 +44,15 @@ class AttendanceComplaintPolicy
     }
 
     /**
-     * Determine whether the user can approve the complaint.
+     * Determine whether the user can approve the complaint. The owner of
+     * the complaint can never approve it, even when their role owns the
+     * current stage.
      */
     public function approve(User $user, AttendanceComplaint $complaint): bool
     {
-        return ($user->isSuperAdmin() || $this->managesComplaint($user, $complaint))
-            && $complaint->status === 'pending';
+        return $complaint->status === 'pending'
+            && $complaint->user_id !== $user->id
+            && $this->handlesStage($user, $complaint->current_stage);
     }
 
     /**
@@ -55,16 +60,23 @@ class AttendanceComplaintPolicy
      */
     public function reject(User $user, AttendanceComplaint $complaint): bool
     {
-        return ($user->isSuperAdmin() || $this->managesComplaint($user, $complaint))
-            && $complaint->status === 'pending';
+        return $this->approve($user, $complaint);
     }
 
     /**
-     * Determine whether the user manages complaints. Admins manage
-     * complaints from every office.
+     * The role that owns the given stage. Super admins may act on any stage.
      */
-    private function managesComplaint(User $user, AttendanceComplaint $complaint): bool
+    private function handlesStage(User $user, ?string $stage): bool
     {
-        return $user->isAdmin();
+        if ($user->isSuperAdmin()) {
+            return true;
+        }
+
+        return match ($stage) {
+            'manager' => $user->isManager(),
+            'hrd' => $user->isHrd(),
+            'director' => $user->isDirector(),
+            default => false,
+        };
     }
 }

@@ -4,6 +4,7 @@ namespace App\Models;
 
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\MorphMany;
 use Illuminate\Database\Eloquent\SoftDeletes;
 
 class SickLeave extends Model
@@ -17,6 +18,7 @@ class SickLeave extends Model
         'medical_certificate',
         'reason',
         'status',
+        'current_stage',
         'approved_by',
         'approval_notes',
     ];
@@ -41,6 +43,14 @@ class SickLeave extends Model
     public function user(): BelongsTo
     {
         return $this->belongsTo(User::class);
+    }
+
+    /**
+     * Per-stage approval decisions recorded for this request.
+     */
+    public function approvalHistories(): MorphMany
+    {
+        return $this->morphMany(ApprovalHistory::class, 'approvable')->orderBy('id');
     }
 
     /**

@@ -29,6 +29,7 @@ class UpdateUserRequest extends FormRequest
         return [
             'role_id' => ['required', 'integer', 'exists:roles,id', Rule::in($this->assignableRoleIds())],
             'office_id' => ['required', 'integer', 'exists:offices,id'],
+            'supervisor_id' => ['nullable', 'integer', 'exists:users,id'],
             'nip' => ['required', 'string', 'max:20', Rule::unique('users', 'nip')->ignore($userId)],
             'name' => ['required', 'string', 'max:100'],
             'position' => ['required', 'string', 'max:100'],

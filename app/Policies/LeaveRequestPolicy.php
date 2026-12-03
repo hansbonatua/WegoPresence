@@ -21,8 +21,10 @@ class LeaveRequestPolicy
     public function view(User $user, LeaveRequest $leave): bool
     {
         return $user->isSuperAdmin()
-            || $user->isAdmin()
-            || $leave->user_id === $user->id;
+            || $user->isHrd()
+            || $leave->user_id === $user->id
+            || ($user->isManager() && $leave->user?->supervisor_id === $user->id)
+            || ($user->isDirector() && $leave->current_stage === 'director');
     }
 
     /**
@@ -46,8 +48,9 @@ class LeaveRequestPolicy
      */
     public function approve(User $user, LeaveRequest $leave): bool
     {
-        return ($user->isSuperAdmin() || $user->isAdmin())
-            && $leave->status === 'pending';
+        return $leave->status === 'pending'
+            && $leave->user_id !== $user->id
+            && $this->handlesStage($user, $leave->current_stage);
     }
 
     /**
@@ -55,7 +58,23 @@ class LeaveRequestPolicy
      */
     public function reject(User $user, LeaveRequest $leave): bool
     {
-        return ($user->isSuperAdmin() || $user->isAdmin())
-            && $leave->status === 'pending';
+        return $this->approve($user, $leave);
+    }
+
+    /**
+     * The role that owns the given stage. Super admins may act on any stage.
+     */
+    private function handlesStage(User $user, ?string $stage): bool
+    {
+        if ($user->isSuperAdmin()) {
+            return true;
+        }
+
+        return match ($stage) {
+            'manager' => $user->isManager(),
+            'hrd' => $user->isHrd(),
+            'director' => $user->isDirector(),
+            default => false,
+        };
     }
 }

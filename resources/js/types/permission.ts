@@ -1,4 +1,11 @@
-export type PermissionStatus = 'pending' | 'approved' | 'rejected' | 'cancelled';
+import type { ApprovalHistoryResource } from './leave';
+
+export type PermissionStatus =
+    | 'pending'
+    | 'approved'
+    | 'rejected'
+    | 'cancelled'
+    | 'revision';
 
 export type PermissionType = 'personal' | 'official';
 
@@ -9,7 +16,9 @@ export type PermissionResource = {
     start_date: string;
     reason: string;
     status: PermissionStatus;
+    current_stage: string | null;
     approval_notes: string | null;
+    approval_histories?: ApprovalHistoryResource[];
     user?: {
         id: number;
         name: string;
@@ -22,9 +31,12 @@ export type PermissionResource = {
     updated_at: string;
 };
 
+export type PermissionView = 'my_requests' | 'my_approvals';
+
 export type PermissionFilters = {
     search: string;
     status: PermissionStatus | '';
+    view: PermissionView;
 };
 
 export type PermissionCan = {

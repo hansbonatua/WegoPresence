@@ -31,12 +31,14 @@ import {
 } from '@/components/ui/select';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Spinner } from '@/components/ui/spinner';
+import { getApprovalTrail } from '@/lib/approval-trail';
 import { approve, cancel, create, index, reject } from '@/routes/leaves';
 import type {
     LeaveCan,
     LeaveFilters,
     LeaveResource,
     LeaveStatus,
+    LeaveView,
     Paginated,
 } from '@/types';
 
@@ -55,10 +57,23 @@ const statusStyles: Record<LeaveStatus, string> = {
         'border-transparent bg-red-100 text-red-700 dark:bg-red-900/40 dark:text-red-300',
     cancelled:
         'border-transparent bg-slate-100 text-slate-600 dark:bg-slate-800/40 dark:text-slate-400',
+    revision:
+        'border-transparent bg-orange-100 text-orange-700 dark:bg-orange-900/40 dark:text-orange-300',
 };
 
 function capitalize(value: string): string {
     return value.charAt(0).toUpperCase() + value.slice(1);
+}
+
+function canReviewStage(
+    role: string | undefined,
+    stage: string | null,
+): boolean {
+    if (!stage) {
+        return false;
+    }
+
+    return role === 'super_admin' || role === stage;
 }
 
 function StatusBadge({ status }: { status: LeaveStatus }) {
@@ -70,8 +85,11 @@ function StatusBadge({ status }: { status: LeaveStatus }) {
 }
 
 export default function LeavesIndex({ leaves, filters, can }: IndexProps) {
-    const currentUserId = usePage<{ auth: { user: { id: number } } }>().props
-        .auth.user.id;
+    const { user: currentUser, role } = usePage<{
+        auth: { user: { id: number }; role?: string };
+    }>().props.auth;
+    const currentUserId = currentUser.id;
+    const view: LeaveView = filters.view ?? 'my_requests';
 
     const [search, setSearch] = useState(filters.search);
     const [status, setStatus] = useState<LeaveStatus | ''>(filters.status);
@@ -87,7 +105,11 @@ export default function LeavesIndex({ leaves, filters, can }: IndexProps) {
 
     useEffect(() => {
         const timeout = setTimeout(() => {
-            if (search === filters.search && status === filters.status) {
+            if (
+                search === filters.search &&
+                status === filters.status &&
+                view === filters.view
+            ) {
                 return;
             }
 
@@ -95,7 +117,11 @@ export default function LeavesIndex({ leaves, filters, can }: IndexProps) {
                 index(),
                 {
                     search: search || undefined,
-                    status: status || undefined,
+                    status:
+                        view === 'my_approvals'
+                            ? undefined
+                            : status || undefined,
+                    view,
                     page: 1,
                 },
                 {
@@ -108,7 +134,7 @@ export default function LeavesIndex({ leaves, filters, can }: IndexProps) {
         }, 300);
 
         return () => clearTimeout(timeout);
-    }, [search, status, filters.search, filters.status]);
+    }, [search, status, view, filters.search, filters.status, filters.view]);
 
     useEffect(() => {
         const stopStart = router.on('start', () => setIsLoading(true));
@@ -123,6 +149,35 @@ export default function LeavesIndex({ leaves, filters, can }: IndexProps) {
     function openReview(leave: LeaveResource, action: 'approve' | 'reject') {
         setApprovalNotes('');
         setToReview({ leave, action });
+    }
+
+    function handleViewChange(nextView: LeaveView) {
+        if (nextView === view) {
+            return;
+        }
+
+        if (nextView === 'my_approvals') {
+            setStatus('');
+        }
+
+        router.get(
+            index(),
+            {
+                search: search || undefined,
+                status:
+                    nextView === 'my_approvals'
+                        ? undefined
+                        : status || undefined,
+                view: nextView,
+                page: 1,
+            },
+            {
+                preserveState: true,
+                preserveScroll: true,
+                replace: true,
+                only: ['leaves', 'filters'],
+            },
+        );
     }
 
     function confirmReview() {
@@ -175,9 +230,11 @@ export default function LeavesIndex({ leaves, filters, can }: IndexProps) {
                     <Heading
                         title="Leave / Cuti"
                         description={
-                            can.manage
-                                ? 'Review and process leave requests'
-                                : 'Submit and track your leave requests'
+                            view === 'my_approvals'
+                                ? 'Review and process requests waiting for your approval'
+                                : can.manage
+                                  ? 'Review and process leave requests'
+                                  : 'Submit and track your leave requests'
                         }
                     />
 
@@ -187,6 +244,28 @@ export default function LeavesIndex({ leaves, filters, can }: IndexProps) {
                             Add Leave
                         </Link>
                     </Button>
+                </div>
+
+                <div className="flex w-fit gap-2 rounded-lg bg-muted p-1">
+                    <Button
+                        variant={view === 'my_requests' ? 'default' : 'ghost'}
+                        aria-pressed={view === 'my_requests'}
+                        onClick={() => handleViewChange('my_requests')}
+                    >
+                        My Requests
+                    </Button>
+
+                    {can.manage && (
+                        <Button
+                            variant={
+                                view === 'my_approvals' ? 'default' : 'ghost'
+                            }
+                            aria-pressed={view === 'my_approvals'}
+                            onClick={() => handleViewChange('my_approvals')}
+                        >
+                            My Approvals
+                        </Button>
+                    )}
                 </div>
 
                 <Card>
@@ -201,7 +280,7 @@ export default function LeavesIndex({ leaves, filters, can }: IndexProps) {
                         </div>
 
                         <div className="flex w-full flex-col gap-2 sm:max-w-md sm:flex-row">
-                            {can.manage && (
+                            {can.manage && view === 'my_requests' && (
                                 <Select
                                     value={status}
                                     onValueChange={(value) =>
@@ -224,6 +303,7 @@ export default function LeavesIndex({ leaves, filters, can }: IndexProps) {
                                                 'approved',
                                                 'rejected',
                                                 'cancelled',
+                                                'revision',
                                             ] as LeaveStatus[]
                                         ).map((item) => (
                                             <SelectItem
@@ -322,7 +402,13 @@ export default function LeavesIndex({ leaves, filters, can }: IndexProps) {
                                                 leave.status === 'pending';
                                             const canReview =
                                                 can.manage &&
-                                                leave.status === 'pending';
+                                                leave.status === 'pending' &&
+                                                canReviewStage(
+                                                    role,
+                                                    leave.current_stage,
+                                                );
+                                            const trail =
+                                                getApprovalTrail(leave);
 
                                             return (
                                                 <tr
@@ -367,6 +453,11 @@ export default function LeavesIndex({ leaves, filters, can }: IndexProps) {
                                                                 leave.status
                                                             }
                                                         />
+                                                        {trail && (
+                                                            <div className="mt-1 text-xs text-muted-foreground">
+                                                                {trail}
+                                                            </div>
+                                                        )}
                                                     </td>
                                                     <td className="px-4 py-3 text-muted-foreground">
                                                         {leave.created_at?.slice(
@@ -564,6 +655,12 @@ export default function LeavesIndex({ leaves, filters, can }: IndexProps) {
                             )}
                         </DialogDescription>
                     </DialogHeader>
+
+                    {toReview?.leave.current_stage && (
+                        <p className="text-sm text-muted-foreground">
+                            Tahap: {toReview.leave.current_stage}
+                        </p>
+                    )}
 
                     <div className="grid gap-2">
                         <Label htmlFor="approval_notes">

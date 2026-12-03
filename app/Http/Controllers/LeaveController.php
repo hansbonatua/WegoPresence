@@ -28,18 +28,27 @@ class LeaveController extends Controller
         $user = $request->user();
 
         $status = $request->input('status');
+        $view = $request->input('view');
+        $view = in_array($view, ['my_requests', 'my_approvals'], true) ? $view : 'my_requests';
 
         return Inertia::render('leaves/index', [
             'leaves' => $this->leaveService->paginate($user, [
                 'search' => $request->input('search'),
                 'status' => is_string($status) ? $status : null,
+                'view' => $view,
             ]),
             'filters' => [
                 'search' => $request->input('search', ''),
                 'status' => is_string($status) ? $status : '',
+                'view' => $view,
             ],
             'can' => [
-                'manage' => $user->isSuperAdmin() || $user->isAdmin(),
+                // Same role set as LeaveRequestPolicy::approve(); the per-request
+                // stage check still happens when the action is submitted.
+                'manage' => $user->isSuperAdmin()
+                    || $user->isManager()
+                    || $user->isHrd()
+                    || $user->isDirector(),
             ],
         ]);
     }

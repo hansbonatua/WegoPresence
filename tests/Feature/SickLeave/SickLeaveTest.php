@@ -3,6 +3,7 @@
 namespace Tests\Feature\SickLeave;
 
 use App\Exceptions\SickLeaveException;
+use App\Models\ApprovalHistory;
 use App\Models\Role;
 use App\Models\SickLeave;
 use App\Models\User;
@@ -194,29 +195,29 @@ class SickLeaveTest extends TestCase
         $response->assertForbidden();
     }
 
-    public function test_admin_can_view_all_sick_leaves(): void
+    public function test_hrd_can_view_pending_sick_leaves_across_offices(): void
     {
         $office = $this->createUser('user')->office;
         $staff = $this->createUser('user', ['office_id' => $office->id]);
-        $admin = $this->createUser('admin', ['office_id' => $office->id]);
-        $this->createSickLeave($staff, ['reason' => 'Staff flu']);
+        $hrd = $this->createUser('hrd', ['office_id' => $office->id]);
+        $this->createSickLeave($staff, ['reason' => 'Staff flu', 'current_stage' => 'hrd']);
         $other = $this->createUser('user');
-        $this->createSickLeave($other, ['reason' => 'Other flu']);
+        $this->createSickLeave($other, ['reason' => 'Other flu', 'current_stage' => 'hrd']);
 
-        $response = $this->actingAs($admin)->get(route('sick-leaves.index'));
+        $response = $this->actingAs($hrd)->get(route('sick-leaves.index', ['view' => 'my_approvals']));
 
         $response->assertOk();
         $response->assertInertia(fn ($page) => $page
             ->where('sickLeaves.total', 2));
     }
 
-    public function test_admin_can_approve_sick_leave(): void
+    public function test_hrd_can_approve_sick_leave(): void
     {
         $owner = $this->createUser('user');
-        $admin = $this->createUser('admin');
-        $sickLeave = $this->createSickLeave($owner);
+        $hrd = $this->createUser('hrd');
+        $sickLeave = $this->createSickLeave($owner, ['current_stage' => 'hrd']);
 
-        $response = $this->actingAs($admin)->post(route('sick-leaves.approve', $sickLeave), [
+        $response = $this->actingAs($hrd)->post(route('sick-leaves.approve', $sickLeave), [
             'approval_notes' => 'Get well soon',
         ]);
 
@@ -225,17 +226,17 @@ class SickLeaveTest extends TestCase
         $fresh = $sickLeave->fresh();
 
         $this->assertSame('approved', $fresh->status);
-        $this->assertSame($admin->id, $fresh->approved_by);
+        $this->assertSame($hrd->id, $fresh->approved_by);
         $this->assertSame('Get well soon', $fresh->approval_notes);
     }
 
-    public function test_admin_can_reject_sick_leave(): void
+    public function test_hrd_can_reject_sick_leave(): void
     {
         $owner = $this->createUser('user');
-        $admin = $this->createUser('admin');
-        $sickLeave = $this->createSickLeave($owner);
+        $hrd = $this->createUser('hrd');
+        $sickLeave = $this->createSickLeave($owner, ['current_stage' => 'hrd']);
 
-        $response = $this->actingAs($admin)->post(route('sick-leaves.reject', $sickLeave), [
+        $response = $this->actingAs($hrd)->post(route('sick-leaves.reject', $sickLeave), [
             'approval_notes' => 'Medical certificate required',
         ]);
 
@@ -243,42 +244,42 @@ class SickLeaveTest extends TestCase
 
         $fresh = $sickLeave->fresh();
 
-        $this->assertSame('rejected', $fresh->status);
-        $this->assertSame($admin->id, $fresh->approved_by);
+        $this->assertSame('revision', $fresh->status);
+        $this->assertSame($hrd->id, $fresh->approved_by);
         $this->assertSame('Medical certificate required', $fresh->approval_notes);
     }
 
     public function test_approval_notes_are_optional(): void
     {
         $owner = $this->createUser('user');
-        $admin = $this->createUser('admin');
-        $sickLeave = $this->createSickLeave($owner);
+        $hrd = $this->createUser('hrd');
+        $sickLeave = $this->createSickLeave($owner, ['current_stage' => 'hrd']);
 
-        $this->actingAs($admin)->post(route('sick-leaves.approve', $sickLeave));
+        $this->actingAs($hrd)->post(route('sick-leaves.approve', $sickLeave));
 
         $fresh = $sickLeave->fresh();
 
         $this->assertSame('approved', $fresh->status);
-        $this->assertSame($admin->id, $fresh->approved_by);
+        $this->assertSame($hrd->id, $fresh->approved_by);
         $this->assertNull($fresh->approval_notes);
     }
 
     public function test_final_status_cannot_be_modified_again(): void
     {
         $owner = $this->createUser('user');
-        $admin = $this->createUser('admin');
-        $sickLeave = $this->createSickLeave($owner);
+        $hrd = $this->createUser('hrd');
+        $sickLeave = $this->createSickLeave($owner, ['current_stage' => 'hrd']);
 
-        $this->actingAs($admin)->post(route('sick-leaves.approve', $sickLeave));
+        $this->actingAs($hrd)->post(route('sick-leaves.approve', $sickLeave));
 
-        $this->actingAs($admin)->post(route('sick-leaves.approve', $sickLeave))->assertForbidden();
-        $this->actingAs($admin)->post(route('sick-leaves.reject', $sickLeave))->assertForbidden();
+        $this->actingAs($hrd)->post(route('sick-leaves.approve', $sickLeave))->assertForbidden();
+        $this->actingAs($hrd)->post(route('sick-leaves.reject', $sickLeave))->assertForbidden();
         $this->actingAs($owner)->post(route('sick-leaves.cancel', $sickLeave))->assertForbidden();
 
         $this->assertSame('approved', $sickLeave->fresh()->status);
     }
 
-    public function test_super_admin_can_view_all_sick_leaves(): void
+    public function test_super_admin_can_view_pending_sick_leaves_at_any_stage(): void
     {
         $userA = $this->createUser('user');
         $userB = $this->createUser('user');
@@ -286,7 +287,7 @@ class SickLeaveTest extends TestCase
         $this->createSickLeave($userB);
         $superAdmin = $this->createUser('super_admin');
 
-        $response = $this->actingAs($superAdmin)->get(route('sick-leaves.index'));
+        $response = $this->actingAs($superAdmin)->get(route('sick-leaves.index', ['view' => 'my_approvals']));
 
         $response->assertOk();
         $response->assertInertia(fn ($page) => $page
@@ -333,17 +334,17 @@ class SickLeaveTest extends TestCase
     public function test_dashboard_pending_changes_after_approval(): void
     {
         $owner = $this->createUser('user');
-        $admin = $this->createUser('admin');
-        $sickLeave = $this->createSickLeave($owner);
+        $hrd = $this->createUser('hrd');
+        $sickLeave = $this->createSickLeave($owner, ['current_stage' => 'hrd']);
 
-        $before = app(DashboardService::class)->getDashboardData($admin);
+        $before = app(DashboardService::class)->getDashboardData($hrd);
         $pendingBefore = collect($before['cards'])->firstWhere('id', 'pending_approval');
 
         $this->assertSame(1, $pendingBefore['value']);
 
-        app(SickLeaveService::class)->approve($admin, $sickLeave);
+        app(SickLeaveService::class)->approve($hrd, $sickLeave);
 
-        $after = app(DashboardService::class)->getDashboardData($admin);
+        $after = app(DashboardService::class)->getDashboardData($hrd);
         $pendingAfter = collect($after['cards'])->firstWhere('id', 'pending_approval');
 
         $this->assertSame(0, $pendingAfter['value']);
@@ -352,12 +353,12 @@ class SickLeaveTest extends TestCase
     public function test_cancelled_sick_leave_is_not_counted_as_pending_approval(): void
     {
         $owner = $this->createUser('user');
-        $admin = $this->createUser('admin');
-        $sickLeave = $this->createSickLeave($owner);
+        $hrd = $this->createUser('hrd');
+        $sickLeave = $this->createSickLeave($owner, ['current_stage' => 'hrd']);
 
         app(SickLeaveService::class)->cancel($owner, $sickLeave);
 
-        $data = app(DashboardService::class)->getDashboardData($admin);
+        $data = app(DashboardService::class)->getDashboardData($hrd);
         $pending = collect($data['cards'])->firstWhere('id', 'pending_approval');
 
         $this->assertSame(0, $pending['value']);
@@ -366,10 +367,10 @@ class SickLeaveTest extends TestCase
     public function test_sick_leave_appears_in_dashboard_recent_activity(): void
     {
         $owner = $this->createUser('user');
-        $admin = $this->createUser('admin');
+        $hrd = $this->createUser('hrd');
         $this->createSickLeave($owner);
 
-        $data = app(DashboardService::class)->getDashboardData($admin);
+        $data = app(DashboardService::class)->getDashboardData($hrd);
 
         $activity = collect($data['activities'])->firstWhere('type', 'sick_leave');
 
@@ -381,33 +382,32 @@ class SickLeaveTest extends TestCase
         );
     }
 
-    public function test_sick_leave_search_works(): void
+    public function test_sick_leave_search_works_within_the_approval_queue(): void
     {
         $userA = $this->createUser('user', ['name' => 'Budi Santoso', 'nip' => '1234567890']);
         $userB = $this->createUser('user', ['name' => 'Siti Aminah', 'nip' => '9876543210']);
-        $this->createSickLeave($userA, ['reason' => 'Flu and fever']);
-        $this->createSickLeave($userB, ['reason' => 'Migraine']);
-        $admin = $this->createUser('admin');
+        $this->createSickLeave($userA, ['reason' => 'Flu and fever', 'current_stage' => 'hrd']);
+        $this->createSickLeave($userB, ['reason' => 'Migraine', 'current_stage' => 'hrd']);
+        $hrd = $this->createUser('hrd');
 
-        $response = $this->actingAs($admin)->get(route('sick-leaves.index', ['search' => 'budi']));
+        $response = $this->actingAs($hrd)->get(route('sick-leaves.index', ['search' => 'budi', 'view' => 'my_approvals']));
 
         $response->assertInertia(fn ($page) => $page
             ->where('sickLeaves.total', 1));
 
-        $response = $this->actingAs($admin)->get(route('sick-leaves.index', ['search' => 'migraine']));
+        $response = $this->actingAs($hrd)->get(route('sick-leaves.index', ['search' => 'migraine', 'view' => 'my_approvals']));
 
         $response->assertInertia(fn ($page) => $page
             ->where('sickLeaves.total', 1));
     }
 
-    public function test_sick_leave_status_filter_works(): void
+    public function test_sick_leave_status_filter_works_on_own_requests(): void
     {
-        $user = $this->createUser('user');
-        $this->createSickLeave($user);
-        $this->createSickLeave($user, ['status' => 'approved']);
-        $admin = $this->createUser('admin');
+        $hrd = $this->createUser('hrd');
+        $this->createSickLeave($hrd);
+        $this->createSickLeave($hrd, ['status' => 'approved']);
 
-        $response = $this->actingAs($admin)->get(route('sick-leaves.index', ['status' => 'approved']));
+        $response = $this->actingAs($hrd)->get(route('sick-leaves.index', ['status' => 'approved']));
 
         $response->assertInertia(fn ($page) => $page
             ->where('sickLeaves.total', 1)
@@ -417,15 +417,16 @@ class SickLeaveTest extends TestCase
     public function test_sick_leaves_are_paginated_by_ten(): void
     {
         $user = $this->createUser('user');
-        $admin = $this->createUser('admin');
+        $hrd = $this->createUser('hrd');
 
         for ($i = 0; $i < 12; $i++) {
             $this->createSickLeave($user, [
                 'reason' => 'Sick leave number '.$i,
+                'current_stage' => 'hrd',
             ]);
         }
 
-        $response = $this->actingAs($admin)->get(route('sick-leaves.index'));
+        $response = $this->actingAs($hrd)->get(route('sick-leaves.index', ['view' => 'my_approvals']));
 
         $response->assertOk();
         $response->assertInertia(fn ($page) => $page
@@ -457,10 +458,10 @@ class SickLeaveTest extends TestCase
     public function test_service_rejects_modifying_finalized_sick_leave(): void
     {
         $owner = $this->createUser('user');
-        $admin = $this->createUser('admin');
-        $sickLeave = $this->createSickLeave($owner);
+        $hrd = $this->createUser('hrd');
+        $sickLeave = $this->createSickLeave($owner, ['current_stage' => 'hrd']);
 
-        app(SickLeaveService::class)->approve($admin, $sickLeave);
+        app(SickLeaveService::class)->approve($hrd, $sickLeave);
 
         $this->expectException(SickLeaveException::class);
 
@@ -471,15 +472,99 @@ class SickLeaveTest extends TestCase
     {
         $owner = $this->createUser('user');
         $other = $this->createUser('user');
-        $admin = $this->createUser('admin');
-        $sickLeave = $this->createSickLeave($owner);
+        $hrd = $this->createUser('hrd');
+        $sickLeave = $this->createSickLeave($owner, ['current_stage' => 'hrd']);
 
         $this->assertFalse(Gate::forUser($other)->allows('view', $sickLeave));
         $this->assertTrue(Gate::forUser($owner)->allows('view', $sickLeave));
-        $this->assertTrue(Gate::forUser($admin)->allows('view', $sickLeave));
+        $this->assertTrue(Gate::forUser($hrd)->allows('view', $sickLeave));
         $this->assertTrue(Gate::forUser($owner)->allows('cancel', $sickLeave));
         $this->assertFalse(Gate::forUser($owner)->allows('approve', $sickLeave));
-        $this->assertTrue(Gate::forUser($admin)->allows('approve', $sickLeave));
+        $this->assertTrue(Gate::forUser($hrd)->allows('approve', $sickLeave));
+    }
+
+    public function test_employee_sick_leave_flows_from_manager_to_hrd(): void
+    {
+        $employee = $this->createUser('user');
+        $manager = $this->createUser('manager');
+        $hrd = $this->createUser('hrd');
+
+        $this->actingAs($employee)
+            ->post(route('sick-leaves.store'), $this->validPayload())
+            ->assertRedirect();
+
+        $sickLeave = SickLeave::query()->firstOrFail();
+
+        $this->assertSame('manager', $sickLeave->current_stage);
+
+        $this->actingAs($manager)
+            ->post(route('sick-leaves.approve', $sickLeave), ['approval_notes' => 'Approved by manager'])
+            ->assertRedirect();
+
+        $sickLeave->refresh();
+
+        $this->assertSame('pending', $sickLeave->status);
+        $this->assertSame('hrd', $sickLeave->current_stage);
+        $this->assertSame($manager->id, $sickLeave->approved_by);
+
+        $this->actingAs($hrd)
+            ->post(route('sick-leaves.approve', $sickLeave))
+            ->assertRedirect();
+
+        $sickLeave->refresh();
+
+        $this->assertSame('approved', $sickLeave->status);
+        $this->assertNull($sickLeave->current_stage);
+        $this->assertSame($hrd->id, $sickLeave->approved_by);
+        $this->assertSame(
+            ['manager', 'hrd'],
+            ApprovalHistory::query()
+                ->where('approvable_type', SickLeave::class)
+                ->where('approvable_id', $sickLeave->id)
+                ->orderBy('id')
+                ->pluck('stage')
+                ->all(),
+        );
+    }
+
+    public function test_manager_sees_and_approves_a_subordinate_sick_leave(): void
+    {
+        $manager = $this->createUser('manager');
+        $subordinate = $this->createUser('user', ['supervisor_id' => $manager->id]);
+        $outsider = $this->createUser('user');
+        $sickLeave = $this->createSickLeave($subordinate, ['reason' => 'Subordinate flu']);
+        $this->createSickLeave($outsider, ['reason' => 'Outsider flu']);
+
+        $response = $this->actingAs($manager)->get(route('sick-leaves.index', ['view' => 'my_approvals']));
+
+        $response->assertOk();
+        $response->assertInertia(fn ($page) => $page
+            ->where('sickLeaves.total', 1)
+            ->where('sickLeaves.data.0.reason', 'Subordinate flu')
+            ->where('can.manage', true));
+
+        $this->actingAs($manager)
+            ->post(route('sick-leaves.approve', $sickLeave))
+            ->assertRedirect();
+
+        $this->assertSame('hrd', $sickLeave->fresh()->current_stage);
+        $this->assertSame($manager->id, $sickLeave->fresh()->approved_by);
+    }
+
+    public function test_hrd_rejection_returns_sick_leave_to_revision(): void
+    {
+        $owner = $this->createUser('user');
+        $manager = $this->createUser('manager');
+        $hrd = $this->createUser('hrd');
+        $sickLeave = $this->createSickLeave($owner);
+
+        $this->actingAs($manager)->post(route('sick-leaves.approve', $sickLeave));
+        $this->actingAs($hrd)
+            ->post(route('sick-leaves.reject', $sickLeave), ['approval_notes' => 'Need certificate'])
+            ->assertRedirect();
+
+        $this->assertSame('revision', $sickLeave->fresh()->status);
+        $this->assertSame('hrd', $sickLeave->fresh()->current_stage);
     }
 
     /**
@@ -515,6 +600,7 @@ class SickLeaveTest extends TestCase
             'end_date' => today()->addDay()->format('Y-m-d'),
             'reason' => 'Sick with flu',
             'status' => 'pending',
+            'current_stage' => 'manager',
         ], ...$overrides]);
     }
 }
