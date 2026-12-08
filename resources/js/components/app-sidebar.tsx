@@ -38,11 +38,8 @@ export function AppSidebar() {
     const { isMobile, state, open, openMobile, setOpen, setOpenMobile } =
         useSidebar();
     const isCollapsed = !isMobile && state === 'collapsed';
-    const canManageAttendance =
-        auth.role === 'hrd' ||
-        auth.role === 'manager' ||
-        auth.role === 'director' ||
-        auth.role === 'super_admin';
+    const canViewAttendanceReports =
+        auth.role === 'hrd' || auth.role === 'super_admin';
     const canManageUsers =
         auth.role === 'hrd' || auth.role === 'super_admin';
 
@@ -57,17 +54,13 @@ export function AppSidebar() {
             href: attendanceIndex(),
             icon: CalendarCheck,
         },
-        ...(canManageAttendance
+        ...(canViewAttendanceReports
             ? [
                   {
                       title: 'Attendance Recap',
                       href: attendanceRecap(),
                       icon: Table2,
                   },
-              ]
-            : []),
-        ...(canManageAttendance
-            ? [
                   {
                       title: 'Attendance Summary',
                       href: attendanceSummary(),

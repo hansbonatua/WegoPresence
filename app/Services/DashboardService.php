@@ -26,18 +26,27 @@ class DashboardService
      */
     public function getDashboardData(User $user): array
     {
-        $isEmployee = $user->isUser();
+        $personalDashboard = $this->usesPersonalDashboard($user);
 
         return [
             'greeting' => $this->greeting(),
             'date' => today()->translatedFormat('l, d F Y'),
-            'dashboard_variant' => $isEmployee ? 'user' : 'admin',
-            'cards' => $isEmployee ? [] : $this->cards($user),
-            'charts' => $isEmployee ? [] : $this->charts(),
-            'activities' => $isEmployee ? [] : $this->activities(),
-            'today_attendance' => $isEmployee ? $this->todayAttendance($user) : null,
-            'attendance_history' => $isEmployee ? $this->attendanceHistory($user) : [],
+            'dashboard_variant' => $personalDashboard ? 'user' : 'admin',
+            'cards' => $personalDashboard ? [] : $this->cards($user),
+            'charts' => $personalDashboard ? [] : $this->charts(),
+            'activities' => $personalDashboard ? [] : $this->activities(),
+            'today_attendance' => $personalDashboard ? $this->todayAttendance($user) : null,
+            'attendance_history' => $personalDashboard ? $this->attendanceHistory($user) : [],
         ];
+    }
+
+    /**
+     * Employees, managers and directors use the personal dashboard; HR and
+     * system administrators keep the company-wide one.
+     */
+    private function usesPersonalDashboard(User $user): bool
+    {
+        return $user->isUser() || $user->isManager() || $user->isDirector();
     }
 
     /**
@@ -53,8 +62,8 @@ class DashboardService
     }
 
     /**
-     * Summary statistics displayed as cards. Managers (super admins and
-     * admins) see every card aggregated across the whole company.
+     * Summary statistics displayed as cards. Administrators (super admins
+     * and HR) see every card aggregated across the whole company.
      *
      * @return array<int, array{id: string, label: string, value: int}>
      */

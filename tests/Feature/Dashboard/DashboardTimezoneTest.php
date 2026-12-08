@@ -51,6 +51,22 @@ class DashboardTimezoneTest extends TestCase
         $this->assertSame('present', $data['today_attendance']['attendance_status']);
     }
 
+    public function test_manager_and_director_receive_the_personal_dashboard(): void
+    {
+        foreach (['manager', 'director'] as $role) {
+            $data = app(DashboardService::class)->getDashboardData($this->createUser($role));
+
+            $this->assertSame('user', $data['dashboard_variant']);
+            $this->assertSame([], $data['cards']);
+            $this->assertSame([], $data['activities']);
+            $this->assertSame([], $data['charts']);
+        }
+
+        $hrd = app(DashboardService::class)->getDashboardData($this->createUser('hrd'));
+        $this->assertSame('admin', $hrd['dashboard_variant']);
+        $this->assertNotEmpty($hrd['cards']);
+    }
+
     private function createWitAttendance(User $user): Attendance
     {
         return Attendance::query()->create([
