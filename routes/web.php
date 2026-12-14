@@ -6,6 +6,7 @@ use App\Http\Controllers\AttendanceSummaryController;
 use App\Http\Controllers\BusinessTripController;
 use App\Http\Controllers\DashboardController;
 use App\Http\Controllers\LeaveController;
+use App\Http\Controllers\NotificationController;
 use App\Http\Controllers\PermissionController;
 use App\Http\Controllers\RegistrationController;
 use App\Http\Controllers\SickLeaveController;
@@ -93,6 +94,9 @@ Route::middleware(['auth'])->group(function () {
 
     Route::post('users/{user}/activate', [UserController::class, 'activate'])->name('users.activate');
     Route::post('users/{user}/reject', [UserController::class, 'reject'])->name('users.reject');
+
+    Route::post('notifications/mark-all-read', [NotificationController::class, 'markAllAsRead'])->name('notifications.markAllRead');
+    Route::post('notifications/{id}/read', [NotificationController::class, 'markAsRead'])->name('notifications.read');
 });
 
 require __DIR__.'/settings.php';

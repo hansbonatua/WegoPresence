@@ -2,6 +2,7 @@
 
 namespace App\Services;
 
+use App\Events\ApprovalRequestSubmitted;
 use App\Exceptions\LeaveException;
 use App\Models\LeaveRequest;
 use App\Models\User;
@@ -44,7 +45,7 @@ class LeaveService
             ]);
         }
 
-        return LeaveRequest::query()->create([
+        $leave = LeaveRequest::query()->create([
             'user_id' => $user->id,
             'start_date' => $data['start_date'],
             'end_date' => $data['end_date'],
@@ -53,6 +54,10 @@ class LeaveService
             'status' => 'pending',
             'current_stage' => $this->initialStage($user),
         ]);
+
+        event(new ApprovalRequestSubmitted($leave, $user));
+
+        return $leave;
     }
 
     /**

@@ -569,7 +569,9 @@ class AttendanceSummaryTest extends TestCase
         $queryCount = count(DB::getQueryLog());
         DB::disableQueryLog();
 
-        $this->assertLessThan(10, $queryCount);
+        // The page budget includes the two fixed queries of the header
+        // notification bell (latest list plus unread count).
+        $this->assertLessThan(12, $queryCount);
     }
 
     public function test_empty_state_returns_no_users(): void

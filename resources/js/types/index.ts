@@ -5,6 +5,7 @@ export type * from './business-trip';
 export type * from './dashboard';
 export type * from './leave';
 export type * from './navigation';
+export type * from './notification';
 export type * from './permission';
 export type * from './sick-leave';
 export type * from './ui';

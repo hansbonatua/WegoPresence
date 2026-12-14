@@ -2,6 +2,7 @@
 
 namespace App\Services;
 
+use App\Events\ApprovalRequestSubmitted;
 use App\Exceptions\SickLeaveException;
 use App\Models\SickLeave;
 use App\Models\User;
@@ -26,7 +27,7 @@ class SickLeaveService
             throw new SickLeaveException('The end date must be after or equal to the start date.');
         }
 
-        return SickLeave::query()->create([
+        $sickLeave = SickLeave::query()->create([
             'user_id' => $user->id,
             'start_date' => $data['start_date'],
             'end_date' => $data['end_date'],
@@ -34,6 +35,10 @@ class SickLeaveService
             'status' => 'pending',
             'current_stage' => $this->initialStage($user),
         ]);
+
+        event(new ApprovalRequestSubmitted($sickLeave, $user));
+
+        return $sickLeave;
     }
 
     /**

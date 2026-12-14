@@ -44,6 +44,12 @@ class HandleInertiaRequests extends Middleware
                 'role' => $request->user()?->role?->name,
             ],
             'pending_registrations_count' => $this->pendingRegistrationsCount($request),
+            'notifications' => fn () => $request->user()
+                ? $request->user()->notifications()->latest()->take(5)->get()
+                : [],
+            'unread_notifications_count' => fn () => $request->user()
+                ? $request->user()->unreadNotifications()->count()
+                : 0,
             'sidebarOpen' => ! $request->hasCookie('sidebar_state') || $request->cookie('sidebar_state') === 'true',
             'flash' => fn () => [
                 'success' => session('success'),

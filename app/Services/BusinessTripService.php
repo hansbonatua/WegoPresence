@@ -2,6 +2,7 @@
 
 namespace App\Services;
 
+use App\Events\ApprovalRequestSubmitted;
 use App\Exceptions\BusinessTripException;
 use App\Models\BusinessTrip;
 use App\Models\User;
@@ -25,7 +26,7 @@ class BusinessTripService
             throw new BusinessTripException('You have an overlapping business trip within the selected date range.');
         }
 
-        return BusinessTrip::query()->create([
+        $businessTrip = BusinessTrip::query()->create([
             'user_id' => $user->id,
             'start_date' => $data['start_date'],
             'end_date' => $data['end_date'],
@@ -36,6 +37,10 @@ class BusinessTripService
             'status' => 'pending',
             'current_stage' => $this->initialStage($user),
         ]);
+
+        event(new ApprovalRequestSubmitted($businessTrip, $user));
+
+        return $businessTrip;
     }
 
     public function cancel(User $user, BusinessTrip $businessTrip): BusinessTrip

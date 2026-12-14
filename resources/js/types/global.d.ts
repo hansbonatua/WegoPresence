@@ -1,4 +1,5 @@
 import type { Auth } from '@/types/auth';
+import type { NotificationResource } from '@/types/notification';
 
 declare module 'react' {
     // eslint-disable-next-line @typescript-eslint/no-unused-vars
@@ -13,6 +14,8 @@ declare module '@inertiajs/core' {
             name: string;
             auth: Auth;
             sidebarOpen: boolean;
+            notifications: NotificationResource[];
+            unread_notifications_count: number;
             [key: string]: unknown;
         };
     }

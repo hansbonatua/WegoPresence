@@ -1,4 +1,5 @@
 import { usePage } from '@inertiajs/react';
+import { NotificationBell } from '@/components/notification-bell';
 import type { BreadcrumbItem as BreadcrumbItemType } from '@/types';
 
 export function AppSidebarHeader({
@@ -18,6 +19,7 @@ export function AppSidebarHeader({
 
             {auth.user && (
                 <div className="flex items-center gap-3 text-sm text-neutral-600">
+                    <NotificationBell />
                     <span className="hidden sm:inline">
                         Welcome back,
                         <span className="font-medium text-neutral-900">

@@ -2,6 +2,7 @@
 
 namespace App\Services;
 
+use App\Events\ApprovalRequestSubmitted;
 use App\Exceptions\AttendanceComplaintException;
 use App\Models\Attendance;
 use App\Models\AttendanceComplaint;
@@ -47,13 +48,17 @@ class AttendanceComplaintService
             throw new AttendanceComplaintException('You already submitted a complaint for this attendance record.');
         }
 
-        return AttendanceComplaint::query()->create([
+        $complaint = AttendanceComplaint::query()->create([
             'attendance_id' => $attendance->id,
             'user_id' => $user->id,
             'complaint_reason' => $data['complaint_reason'],
             'status' => 'pending',
             'current_stage' => $this->initialStage($user),
         ]);
+
+        event(new ApprovalRequestSubmitted($complaint, $user));
+
+        return $complaint;
     }
 
     /**

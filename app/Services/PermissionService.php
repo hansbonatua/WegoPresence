@@ -2,6 +2,7 @@
 
 namespace App\Services;
 
+use App\Events\ApprovalRequestSubmitted;
 use App\Exceptions\PermissionException;
 use App\Models\Permission;
 use App\Models\User;
@@ -22,7 +23,7 @@ class PermissionService
             throw new PermissionException('Your account is not active.');
         }
 
-        return Permission::query()->create([
+        $permission = Permission::query()->create([
             'user_id' => $user->id,
             'type' => $data['type'],
             'start_date' => $data['start_date'],
@@ -30,6 +31,10 @@ class PermissionService
             'status' => 'pending',
             'current_stage' => $this->initialStage($user),
         ]);
+
+        event(new ApprovalRequestSubmitted($permission, $user));
+
+        return $permission;
     }
 
     /**
