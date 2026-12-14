@@ -3,6 +3,7 @@
 namespace App\Http\Requests;
 
 use App\Models\Role;
+use App\Models\User;
 use Illuminate\Contracts\Validation\ValidationRule;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Rule;
@@ -46,8 +47,10 @@ class UpdateUserRequest extends FormRequest
 
     /**
      * The role ids the authenticated user is allowed to assign. Super
-     * admins can assign every role; admins can assign the user and
-     * admin roles; other users cannot assign any role.
+     * admins can assign every role; HRD users can assign every role except
+     * super admin; other users cannot assign any role. The current role of
+     * the edited user is always allowed, so saving a profile never fails
+     * just because the role was left unchanged.
      *
      * @return array<int, int>
      */
@@ -56,13 +59,22 @@ class UpdateUserRequest extends FormRequest
         $user = $this->user();
 
         if ($user?->isSuperAdmin()) {
-            return Role::pluck('id')->all();
+            $ids = array_values(Role::pluck('id')->all());
+        } elseif ($user?->isAdmin()) {
+            // `admin` is a legacy role: it stays assignable so existing
+            // accounts with that role can still be created or edited.
+            $ids = array_values(Role::whereIn('name', ['user', 'manager', 'hrd', 'director', 'admin'])->pluck('id')->all());
+        } else {
+            $ids = array_values(array_filter([Role::where('name', 'user')->value('id')]));
         }
 
-        if ($user?->isAdmin()) {
-            return array_values(Role::whereIn('name', ['user', 'admin'])->pluck('id')->all());
+        $target = $this->route('user');
+        $currentRoleId = $target instanceof User ? $target->role_id : null;
+
+        if ($currentRoleId !== null) {
+            $ids[] = $currentRoleId;
         }
 
-        return array_values(array_filter([Role::where('name', 'user')->value('id')]));
+        return array_values(array_unique($ids));
     }
 }

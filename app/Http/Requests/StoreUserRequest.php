@@ -44,8 +44,8 @@ class StoreUserRequest extends FormRequest
 
     /**
      * The role ids the authenticated user is allowed to assign. Super
-     * admins can assign every role; admins can assign the user and
-     * admin roles; other users cannot assign any role.
+     * admins can assign every role; HRD users can assign every role except
+     * super admin; other users cannot assign any role.
      *
      * @return array<int, int>
      */
@@ -54,11 +54,13 @@ class StoreUserRequest extends FormRequest
         $user = $this->user();
 
         if ($user?->isSuperAdmin()) {
-            return Role::pluck('id')->all();
+            return array_values(Role::pluck('id')->all());
         }
 
         if ($user?->isAdmin()) {
-            return array_values(Role::whereIn('name', ['user', 'admin'])->pluck('id')->all());
+            // `admin` is a legacy role: it stays assignable so existing
+            // accounts with that role can still be created.
+            return array_values(Role::whereIn('name', ['user', 'manager', 'hrd', 'director', 'admin'])->pluck('id')->all());
         }
 
         return array_values(array_filter([Role::where('name', 'user')->value('id')]));

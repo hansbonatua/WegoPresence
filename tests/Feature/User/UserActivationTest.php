@@ -797,6 +797,42 @@ class UserActivationTest extends TestCase
         $this->assertSame(10, $balance->annual_remaining);
     }
 
+    public function test_hrd_can_update_manager_leave_quota(): void
+    {
+        $office = $this->createOffice();
+        $hrd = $this->createManager('hrd', $office);
+        $manager = $this->createManager('manager', $office);
+
+        $response = $this->actingAs($hrd)->put(route('users.update', $manager), [
+            'role_id' => $manager->role_id,
+            'office_id' => $office->id,
+            'nip' => $manager->nip,
+            'name' => $manager->name,
+            'position' => $manager->position,
+            'email' => $manager->email,
+            'phone' => $manager->phone,
+            'join_date' => $manager->join_date,
+            'city' => $manager->city,
+            'status' => 'active',
+            'carry_over_days' => 2,
+            'annual_quota_days' => 12,
+        ]);
+
+        $response->assertSessionHasNoErrors();
+        $response->assertRedirect(route('users.index'));
+
+        $this->assertSame($manager->role_id, $manager->fresh()->role_id);
+
+        $this->assertDatabaseHas('leave_balances', [
+            'user_id' => $manager->id,
+            'year' => (int) date('Y'),
+            'carry_over_days' => 2,
+            'annual_quota_days' => 12,
+            'carry_over_remaining' => 2,
+            'annual_remaining' => 12,
+        ]);
+    }
+
     private function createPending(Office $office, ?string $nip = '555555'): User
     {
         return User::query()->create([

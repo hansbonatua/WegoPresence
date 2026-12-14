@@ -333,8 +333,9 @@ class UserController extends Controller
 
     /**
      * The roles the authenticated user is allowed to assign. Super admins
-     * can assign every role; admins can assign the user and admin roles;
-     * other users cannot assign any role.
+     * can assign every role; HRD users can assign every role except super
+     * admin; other users cannot assign any role. This list must stay in
+     * sync with the FormRequests that validate `role_id`.
      */
     private function assignableRoles(): Collection
     {
@@ -345,7 +346,9 @@ class UserController extends Controller
         }
 
         if ($user->isAdmin()) {
-            return Role::whereIn('name', ['user', 'admin'])->orderBy('name')->get(['id', 'name']);
+            return Role::whereIn('name', ['user', 'manager', 'hrd', 'director', 'admin'])
+                ->orderBy('name')
+                ->get(['id', 'name']);
         }
 
         return Role::where('name', 'user')->orderBy('name')->get(['id', 'name']);
