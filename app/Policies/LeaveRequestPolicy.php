@@ -36,11 +36,13 @@ class LeaveRequestPolicy
     }
 
     /**
-     * Determine whether the user can cancel the leave request.
+     * Determine whether the user can cancel the leave request. Approved
+     * requests can be cancelled too; the used quota is returned.
      */
     public function cancel(User $user, LeaveRequest $leave): bool
     {
-        return $leave->user_id === $user->id && $leave->status === 'pending';
+        return $leave->user_id === $user->id
+            && in_array($leave->status, ['pending', 'approved'], true);
     }
 
     /**

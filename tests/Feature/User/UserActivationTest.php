@@ -2,6 +2,7 @@
 
 namespace Tests\Feature\User;
 
+use App\Models\LeaveBalance;
 use App\Models\Office;
 use App\Models\Role;
 use App\Models\User;
@@ -749,6 +750,51 @@ class UserActivationTest extends TestCase
 
         $this->assertSame($adminRole->id, $otherAdmin->fresh()->role_id);
         $this->assertSame('Updated Admin', $otherAdmin->fresh()->name);
+    }
+
+    public function test_updating_user_profile_does_not_reset_leave_quota(): void
+    {
+        $office = $this->createOffice();
+        $admin = $this->createManager('admin', $office);
+        $employee = $this->createManager('user', $office);
+
+        LeaveBalance::query()->create([
+            'user_id' => $employee->id,
+            'year' => (int) date('Y'),
+            'carry_over_days' => 2,
+            'annual_quota_days' => 12,
+            'carry_over_remaining' => 1,
+            'annual_remaining' => 10,
+        ]);
+
+        $response = $this->actingAs($admin)->put(route('users.update', $employee), [
+            'role_id' => $employee->role_id,
+            'office_id' => $office->id,
+            'nip' => $employee->nip,
+            'name' => 'Renamed Employee',
+            'position' => $employee->position,
+            'email' => $employee->email,
+            'phone' => '081200000000',
+            'join_date' => $employee->join_date,
+            'city' => $employee->city,
+            'status' => 'active',
+            'carry_over_days' => 2,
+            'annual_quota_days' => 12,
+        ]);
+
+        $response->assertRedirect(route('users.index'));
+
+        $this->assertSame('Renamed Employee', $employee->fresh()->name);
+
+        $balance = LeaveBalance::query()
+            ->where('user_id', $employee->id)
+            ->where('year', (int) date('Y'))
+            ->firstOrFail();
+
+        $this->assertSame(2, $balance->carry_over_days);
+        $this->assertSame(12, $balance->annual_quota_days);
+        $this->assertSame(1, $balance->carry_over_remaining);
+        $this->assertSame(10, $balance->annual_remaining);
     }
 
     private function createPending(Office $office, ?string $nip = '555555'): User

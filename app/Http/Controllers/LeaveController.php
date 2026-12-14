@@ -6,6 +6,7 @@ use App\Exceptions\LeaveException;
 use App\Http\Requests\ReviewLeaveRequest;
 use App\Http\Requests\StoreLeaveRequest;
 use App\Models\LeaveRequest;
+use App\Services\LeaveQuotaService;
 use App\Services\LeaveService;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -16,6 +17,7 @@ class LeaveController extends Controller
 {
     public function __construct(
         private readonly LeaveService $leaveService,
+        private readonly LeaveQuotaService $leaveQuotaService,
     ) {}
 
     /**
@@ -56,11 +58,13 @@ class LeaveController extends Controller
     /**
      * Show the form for creating a new leave request.
      */
-    public function create(): Response
+    public function create(Request $request): Response
     {
         $this->authorize('create', LeaveRequest::class);
 
-        return Inertia::render('leaves/create');
+        return Inertia::render('leaves/create', [
+            'quota' => $this->leaveQuotaService->getBalance($request->user()),
+        ]);
     }
 
     /**

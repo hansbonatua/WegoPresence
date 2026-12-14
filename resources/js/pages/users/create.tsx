@@ -34,6 +34,7 @@ export default function CreateUser({
                     roles={roles}
                     offices={offices}
                     supervisors={supervisors}
+                    leaveBalance={null}
                     action={store().url}
                     method="post"
                 />

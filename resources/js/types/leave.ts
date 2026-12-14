@@ -37,6 +37,12 @@ export type LeaveResource = {
     updated_at: string;
 };
 
+export type LeaveQuota = {
+    carry_over: number;
+    quota: number;
+    grand_total: number;
+};
+
 export type LeaveView = 'my_requests' | 'my_approvals';
 
 export type LeaveFilters = {

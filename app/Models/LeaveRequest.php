@@ -15,6 +15,9 @@ class LeaveRequest extends Model
         'user_id',
         'start_date',
         'end_date',
+        'working_days',
+        'carry_over_used',
+        'annual_used',
         'reason',
         'status',
         'current_stage',
@@ -33,6 +36,9 @@ class LeaveRequest extends Model
         return [
             'start_date' => 'date:Y-m-d',
             'end_date' => 'date:Y-m-d',
+            'working_days' => 'integer',
+            'carry_over_used' => 'integer',
+            'annual_used' => 'integer',
         ];
     }
 

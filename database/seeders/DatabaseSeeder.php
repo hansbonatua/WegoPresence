@@ -20,7 +20,7 @@ class DatabaseSeeder extends Seeder
             RoleSeeder::class,
             OfficeSeeder::class,
             UserSeeder::class,
-
+            HolidaySeeder::class,
         ]);
     }
 }

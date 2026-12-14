@@ -7,6 +7,7 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Spinner } from '@/components/ui/spinner';
 import { index, store } from '@/routes/leaves';
+import type { LeaveQuota } from '@/types';
 
 type CreateLeaveForm = {
     start_date: string;
@@ -14,7 +15,12 @@ type CreateLeaveForm = {
     reason: string;
 };
 
-export default function CreateLeave() {
+type CreateLeaveProps = {
+    quota?: LeaveQuota;
+};
+
+export default function CreateLeave({ quota }: CreateLeaveProps) {
+    const hasQuota = (quota?.grand_total ?? 0) > 0;
     const form = useForm<CreateLeaveForm>({
         start_date: '',
         end_date: '',
@@ -36,6 +42,37 @@ export default function CreateLeave() {
                     title="Add Leave"
                     description="Submit a leave request for review"
                 />
+
+                {quota && (
+                    <div className="grid gap-3 sm:grid-cols-3">
+                        <div className="rounded-lg border bg-card p-4">
+                            <p className="text-xs uppercase tracking-wide text-muted-foreground">
+                                Sisa Cuti
+                            </p>
+                            <p className="text-2xl font-semibold">
+                                {quota.carry_over}
+                            </p>
+                        </div>
+
+                        <div className="rounded-lg border bg-card p-4">
+                            <p className="text-xs uppercase tracking-wide text-muted-foreground">
+                                Jatah Cuti
+                            </p>
+                            <p className="text-2xl font-semibold">
+                                {quota.quota}
+                            </p>
+                        </div>
+
+                        <div className="rounded-lg border bg-card p-4">
+                            <p className="text-xs uppercase tracking-wide text-muted-foreground">
+                                Grand Cuti
+                            </p>
+                            <p className="text-2xl font-semibold">
+                                {quota.grand_total}
+                            </p>
+                        </div>
+                    </div>
+                )}
 
                 <form onSubmit={handleSubmit} className="space-y-8">
                     <section className="grid gap-6 rounded-lg border bg-card p-6">
@@ -113,11 +150,20 @@ export default function CreateLeave() {
                             <Link href={index()}>Cancel</Link>
                         </Button>
 
-                        <Button type="submit" disabled={form.processing}>
+                        <Button
+                            type="submit"
+                            disabled={form.processing || !hasQuota}
+                        >
                             {form.processing && <Spinner />}
                             Submit request
                         </Button>
                     </div>
+
+                    {!hasQuota && (
+                        <p className="text-sm text-destructive sm:text-right">
+                            Anda belum memiliki jatah cuti. Hubungi HRD.
+                        </p>
+                    )}
                 </form>
             </div>
         </>

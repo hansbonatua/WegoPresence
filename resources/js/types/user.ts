@@ -33,6 +33,8 @@ export type UserResource = {
     approved_by: number | null;
     approved_at: string | null;
     rejected_reason: string | null;
+    carry_over_days?: number;
+    annual_quota_days?: number;
     role?: RoleResource;
     office?: OfficeResource;
     approvedBy?: {
@@ -41,6 +43,11 @@ export type UserResource = {
     } | null;
     created_at: string;
     updated_at: string;
+};
+
+export type UserLeaveBalance = {
+    carry_over_days: number;
+    annual_quota_days: number;
 };
 
 export type UserFilters = {

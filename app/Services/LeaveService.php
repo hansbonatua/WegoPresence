@@ -5,11 +5,19 @@ namespace App\Services;
 use App\Exceptions\LeaveException;
 use App\Models\LeaveRequest;
 use App\Models\User;
+use App\Support\WorkingDayCalculator;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Pagination\LengthAwarePaginator;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\ValidationException;
 
 class LeaveService
 {
+    public function __construct(
+        private readonly WorkingDayCalculator $workingDayCalculator,
+        private readonly LeaveQuotaService $leaveQuotaService,
+    ) {}
+
     /**
      * Create a leave request for a user. The owner, the status and the
      * first approval stage are always determined by the server.
@@ -26,10 +34,21 @@ class LeaveService
             throw new LeaveException('The end date must be after or equal to the start date.');
         }
 
+        $workingDays = $this->workingDayCalculator->calculate($data['start_date'], $data['end_date']);
+
+        $balance = $this->leaveQuotaService->getBalance($user);
+
+        if ($workingDays > $balance['grand_total']) {
+            throw ValidationException::withMessages([
+                'end_date' => 'Sisa cuti tidak mencukupi',
+            ]);
+        }
+
         return LeaveRequest::query()->create([
             'user_id' => $user->id,
             'start_date' => $data['start_date'],
             'end_date' => $data['end_date'],
+            'working_days' => $workingDays,
             'reason' => $data['reason'],
             'status' => 'pending',
             'current_stage' => $this->initialStage($user),
@@ -37,13 +56,24 @@ class LeaveService
     }
 
     /**
-     * Cancel a pending leave request.
+     * Cancel a pending or approved leave request. An approved request
+     * already used quota, so the exact amounts are returned.
      *
-     * @throws LeaveException When the leave request is not pending.
+     * @throws LeaveException When the leave request can no longer be cancelled.
      */
     public function cancel(User $user, LeaveRequest $leave): LeaveRequest
     {
-        $this->assertPending($leave);
+        $this->assertCancellable($leave);
+
+        if ($leave->status === 'approved') {
+            DB::transaction(function () use ($user, $leave): void {
+                $leave->update(['status' => 'cancelled']);
+
+                $this->leaveQuotaService->refund($user, $leave);
+            });
+
+            return $leave->refresh();
+        }
 
         $leave->update(['status' => 'cancelled']);
 
@@ -77,6 +107,16 @@ class LeaveService
             'approved_by' => $user->id,
             'approval_notes' => $notes,
         ]);
+
+        // The quota is only taken when the request reaches its final
+        // approval; earlier stages leave the balance untouched.
+        if ($status === 'approved') {
+            $this->leaveQuotaService->deductFifo(
+                $leave->user,
+                $leave,
+                (int) $leave->working_days,
+            );
+        }
 
         return $leave->refresh();
     }
@@ -259,6 +299,16 @@ class LeaveService
     {
         if ($leave->status !== 'pending') {
             throw new LeaveException('Only pending leave requests can be modified.');
+        }
+    }
+
+    /**
+     * @throws LeaveException
+     */
+    private function assertCancellable(LeaveRequest $leave): void
+    {
+        if (! in_array($leave->status, ['pending', 'approved'], true)) {
+            throw new LeaveException('Only pending or approved leave requests can be cancelled.');
         }
     }
 

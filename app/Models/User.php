@@ -123,6 +123,14 @@ class User extends Authenticatable
     }
 
     /**
+     * Yearly leave balances of the user.
+     */
+    public function leaveBalances(): HasMany
+    {
+        return $this->hasMany(LeaveBalance::class);
+    }
+
+    /**
      * User attendance complaints.
      */
     public function attendanceComplaints(): HasMany

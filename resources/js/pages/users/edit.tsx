@@ -6,6 +6,7 @@ import type {
     OfficeResource,
     RoleResource,
     SupervisorResource,
+    UserLeaveBalance,
     UserResource,
 } from '@/types';
 
@@ -14,6 +15,7 @@ type EditUserProps = {
     roles: RoleResource[];
     offices: OfficeResource[];
     supervisors: SupervisorResource[];
+    leave_balance: UserLeaveBalance | null;
 };
 
 export default function EditUser({
@@ -21,6 +23,7 @@ export default function EditUser({
     roles,
     offices,
     supervisors,
+    leave_balance,
 }: EditUserProps) {
     return (
         <>
@@ -38,6 +41,7 @@ export default function EditUser({
                     roles={roles}
                     offices={offices}
                     supervisors={supervisors}
+                    leaveBalance={leave_balance}
                     action={update({ user: user.id }).url}
                     method="put"
                 />

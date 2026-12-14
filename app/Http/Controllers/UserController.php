@@ -106,6 +106,7 @@ class UserController extends Controller
             'roles' => $this->assignableRoles(),
             'offices' => Office::orderBy('office_name')->get(['id', 'office_code', 'office_name']),
             'supervisors' => $this->supervisors(),
+            'leave_balance' => null,
         ]);
     }
 
@@ -116,7 +117,11 @@ class UserController extends Controller
     {
         $this->authorize('create', User::class);
 
-        User::create($request->validated());
+        $data = $request->validated();
+
+        $user = User::create($this->withoutLeaveQuota($data));
+
+        $this->syncLeaveBalance($user, $data);
 
         Inertia::flash('toast', ['type' => 'success', 'message' => __('User created.')]);
 
@@ -135,6 +140,7 @@ class UserController extends Controller
             'roles' => $this->assignableRoles(),
             'offices' => Office::orderBy('office_name')->get(['id', 'office_code', 'office_name']),
             'supervisors' => $this->supervisors(),
+            'leave_balance' => $this->leaveBalance($user),
         ]);
     }
 
@@ -151,7 +157,9 @@ class UserController extends Controller
             unset($data['password'], $data['password_confirmation']);
         }
 
-        $user->update($data);
+        $user->update($this->withoutLeaveQuota($data));
+
+        $this->applyLeaveBalanceDelta($user, $data);
 
         Inertia::flash('toast', ['type' => 'success', 'message' => __('User updated.')]);
 
@@ -206,6 +214,110 @@ class UserController extends Controller
         Inertia::flash('toast', ['type' => 'success', 'message' => __('Registration rejected.')]);
 
         return back();
+    }
+
+    /**
+     * Remove the leave quota fields from the user payload. They are stored
+     * on the leave balances table, not on the users table.
+     *
+     * @param  array<string, mixed>  $data
+     * @return array<string, mixed>
+     */
+    private function withoutLeaveQuota(array $data): array
+    {
+        unset($data['carry_over_days'], $data['annual_quota_days']);
+
+        return $data;
+    }
+
+    /**
+     * Store the leave quota entered by HRD for the current year.
+     *
+     * @param  array<string, mixed>  $data
+     */
+    private function syncLeaveBalance(User $user, array $data): void
+    {
+        if (! array_key_exists('carry_over_days', $data) && ! array_key_exists('annual_quota_days', $data)) {
+            return;
+        }
+
+        $carryOver = (int) ($data['carry_over_days'] ?? 0);
+        $annualQuota = (int) ($data['annual_quota_days'] ?? 0);
+
+        $user->leaveBalances()->updateOrCreate(
+            ['year' => (int) date('Y')],
+            [
+                'carry_over_days' => $carryOver,
+                'annual_quota_days' => $annualQuota,
+                'carry_over_remaining' => $carryOver,
+                'annual_remaining' => $annualQuota,
+            ],
+        );
+    }
+
+    /**
+     * Apply the quota change as a delta. Only the difference between the
+     * old and the new entitlement is added to the remaining balance, so a
+     * saved profile never gives back days that were already used.
+     *
+     * @param  array<string, mixed>  $data
+     */
+    private function applyLeaveBalanceDelta(User $user, array $data): void
+    {
+        $hasCarryOver = array_key_exists('carry_over_days', $data);
+        $hasAnnualQuota = array_key_exists('annual_quota_days', $data);
+
+        if (! $hasCarryOver && ! $hasAnnualQuota) {
+            return;
+        }
+
+        $balance = $user->leaveBalances()
+            ->where('year', (int) date('Y'))
+            ->first();
+
+        if ($balance === null) {
+            $this->syncLeaveBalance($user, $data);
+
+            return;
+        }
+
+        $carryOver = $hasCarryOver
+            ? (int) $data['carry_over_days']
+            : $balance->carry_over_days;
+        $annualQuota = $hasAnnualQuota
+            ? (int) $data['annual_quota_days']
+            : $balance->annual_quota_days;
+
+        $deltaCarryOver = $carryOver - $balance->carry_over_days;
+        $deltaQuota = $annualQuota - $balance->annual_quota_days;
+
+        $balance->update([
+            'carry_over_days' => $carryOver,
+            'annual_quota_days' => $annualQuota,
+            'carry_over_remaining' => max(0, $balance->carry_over_remaining + $deltaCarryOver),
+            'annual_remaining' => max(0, $balance->annual_remaining + $deltaQuota),
+        ]);
+    }
+
+    /**
+     * The leave balance of a user for the current year, shaped for the form.
+     *
+     * @return array{carry_over_days: int, annual_quota_days: int}|null
+     */
+    private function leaveBalance(User $user): ?array
+    {
+        $balance = $user->leaveBalances()
+            ->where('year', (int) date('Y'))
+            ->first();
+
+        if ($balance === null) {
+            return null;
+        }
+
+        return [
+            'carry_over_days' => $balance->carry_over_days,
+            'annual_quota_days' => $balance->annual_quota_days,
+        ];
     }
 
     /**

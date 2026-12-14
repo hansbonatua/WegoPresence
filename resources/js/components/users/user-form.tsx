@@ -18,6 +18,7 @@ import type {
     OfficeResource,
     RoleResource,
     SupervisorResource,
+    UserLeaveBalance,
     UserResource,
     UserStatus,
 } from '@/types';
@@ -36,6 +37,8 @@ type UserFormData = {
     status: UserStatus;
     password: string;
     password_confirmation: string;
+    carry_over_days: string;
+    annual_quota_days: string;
 };
 
 type UserFormProps = {
@@ -44,6 +47,7 @@ type UserFormProps = {
     roles: RoleResource[];
     offices: OfficeResource[];
     supervisors: SupervisorResource[];
+    leaveBalance?: UserLeaveBalance | null;
     action: string;
     method: 'post' | 'put';
 };
@@ -80,6 +84,7 @@ export default function UserForm({
     roles,
     offices,
     supervisors,
+    leaveBalance,
     action,
     method,
 }: UserFormProps) {
@@ -101,7 +106,13 @@ export default function UserForm({
         status: user?.status ?? 'pending',
         password: '',
         password_confirmation: '',
+        carry_over_days: String(leaveBalance?.carry_over_days ?? 0),
+        annual_quota_days: String(leaveBalance?.annual_quota_days ?? 0),
     });
+
+    const grandTotal =
+        Number(form.data.carry_over_days || 0) +
+        Number(form.data.annual_quota_days || 0);
 
     function handleSubmit(event: FormEvent) {
         event.preventDefault();
@@ -113,6 +124,8 @@ export default function UserForm({
             supervisor_id: data.supervisor_id
                 ? Number(data.supervisor_id)
                 : null,
+            carry_over_days: Number(data.carry_over_days || 0),
+            annual_quota_days: Number(data.annual_quota_days || 0),
         }));
 
         if (method === 'put') {
@@ -276,6 +289,62 @@ export default function UserForm({
                         />
                     </Field>
                 </div>
+            </section>
+
+            <section className="grid gap-6 rounded-lg border bg-card p-6">
+                <div>
+                    <h2 className="text-base font-semibold">Leave Quota</h2>
+                    <p className="text-sm text-muted-foreground">
+                        Yearly leave balance for the current year.
+                    </p>
+                </div>
+
+                <div className="grid gap-4 sm:grid-cols-2">
+                    <Field
+                        label="Sisa Cuti (carry over)"
+                        htmlFor="carry_over_days"
+                        error={form.errors.carry_over_days}
+                    >
+                        <Input
+                            id="carry_over_days"
+                            type="number"
+                            min={0}
+                            value={form.data.carry_over_days}
+                            onChange={(event) =>
+                                form.setData(
+                                    'carry_over_days',
+                                    event.target.value,
+                                )
+                            }
+                        />
+                    </Field>
+
+                    <Field
+                        label="Jatah Cuti (tahunan)"
+                        htmlFor="annual_quota_days"
+                        error={form.errors.annual_quota_days}
+                    >
+                        <Input
+                            id="annual_quota_days"
+                            type="number"
+                            min={0}
+                            value={form.data.annual_quota_days}
+                            onChange={(event) =>
+                                form.setData(
+                                    'annual_quota_days',
+                                    event.target.value,
+                                )
+                            }
+                        />
+                    </Field>
+                </div>
+
+                <p className="text-sm text-muted-foreground">
+                    Grand Total:{' '}
+                    <span className="font-semibold text-foreground">
+                        {grandTotal} hari
+                    </span>
+                </p>
             </section>
 
             <section className="grid gap-6 rounded-lg border bg-card p-6">

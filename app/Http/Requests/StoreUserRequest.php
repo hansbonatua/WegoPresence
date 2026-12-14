@@ -37,6 +37,8 @@ class StoreUserRequest extends FormRequest
             'city' => ['required', 'string', 'max:100'],
             'status' => ['required', Rule::in(['pending', 'active', 'rejected'])],
             'password' => ['required', 'string', 'min:8', 'confirmed'],
+            'carry_over_days' => ['nullable', 'integer', 'min:0'],
+            'annual_quota_days' => ['nullable', 'integer', 'min:0'],
         ];
     }
 

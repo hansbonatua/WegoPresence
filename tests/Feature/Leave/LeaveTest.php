@@ -3,6 +3,7 @@
 namespace Tests\Feature\Leave;
 
 use App\Models\ApprovalHistory;
+use App\Models\LeaveBalance;
 use App\Models\LeaveRequest;
 use App\Models\Role;
 use App\Models\User;
@@ -162,15 +163,15 @@ class LeaveTest extends TestCase
         $this->assertSame('cancelled', $leave->fresh()->status);
     }
 
-    public function test_user_cannot_cancel_an_approved_leave(): void
+    public function test_user_can_cancel_an_approved_leave(): void
     {
         $user = $this->createUser('user');
         $leave = $this->createLeave($user, ['status' => 'approved']);
 
         $response = $this->actingAs($user)->post(route('leaves.cancel', $leave));
 
-        $response->assertForbidden();
-        $this->assertSame('approved', $leave->fresh()->status);
+        $response->assertRedirect();
+        $this->assertSame('cancelled', $leave->fresh()->status);
     }
 
     public function test_user_cannot_approve_leave(): void
@@ -646,7 +647,20 @@ class LeaveTest extends TestCase
     {
         $role = Role::query()->firstOrCreate(['name' => $roleName], ['name' => $roleName]);
 
-        return User::factory()->create(['role_id' => $role->id, ...$attributes]);
+        $user = User::factory()->create(['role_id' => $role->id, ...$attributes]);
+
+        // The leave quota check needs a balance row for the current year.
+        LeaveBalance::query()->firstOrCreate(
+            ['user_id' => $user->id, 'year' => (int) now()->year],
+            [
+                'carry_over_days' => 0,
+                'annual_quota_days' => 12,
+                'carry_over_remaining' => 0,
+                'annual_remaining' => 12,
+            ],
+        );
+
+        return $user;
     }
 
     /**
