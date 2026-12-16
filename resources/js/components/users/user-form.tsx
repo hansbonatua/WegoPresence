@@ -110,9 +110,28 @@ export default function UserForm({
         annual_quota_days: String(leaveBalance?.annual_quota_days ?? 0),
     });
 
-    const grandTotal =
-        Number(form.data.carry_over_days || 0) +
-        Number(form.data.annual_quota_days || 0);
+    const carryOverInput = Number(form.data.carry_over_days || 0);
+    const annualQuotaInput = Number(form.data.annual_quota_days || 0);
+    const grandTotal = carryOverInput + annualQuotaInput;
+
+    // On edit, mirror the backend delta. Each bucket is clamped at zero
+    // separately, so a change in one bucket never lifts the other one.
+    let usableTotal = grandTotal;
+
+    if (isEdit && leaveBalance) {
+        const carryOverRemaining = Number(
+            leaveBalance.carry_over_remaining ?? 0,
+        );
+        const annualRemaining = Number(leaveBalance.annual_remaining ?? 0);
+        const deltaCarry =
+            carryOverInput - Number(leaveBalance.carry_over_days ?? 0);
+        const deltaQuota =
+            annualQuotaInput - Number(leaveBalance.annual_quota_days ?? 0);
+
+        usableTotal =
+            Math.max(0, carryOverRemaining + deltaCarry) +
+            Math.max(0, annualRemaining + deltaQuota);
+    }
 
     function handleSubmit(event: FormEvent) {
         event.preventDefault();
@@ -344,6 +363,21 @@ export default function UserForm({
                     <span className="font-semibold text-foreground">
                         {grandTotal} hari
                     </span>
+                </p>
+
+                <p className="text-sm text-muted-foreground">
+                    Sisa cuti tahun lalu adalah{' '}
+                    <span className="font-semibold text-foreground">
+                        {carryOverInput} hari
+                    </span>{' '}
+                    dan jatah kuota tahun ini adalah{' '}
+                    <span className="font-semibold text-foreground">
+                        {annualQuotaInput} hari
+                    </span>{' '}
+                    serta sisa cuti yang dapat dipakai adalah{' '}
+                    <span className="font-semibold text-foreground">
+                        {usableTotal} hari
+                    </span>.
                 </p>
             </section>
 

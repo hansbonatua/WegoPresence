@@ -65,6 +65,24 @@ class LeaveQuotaService
     }
 
     /**
+     * Expire the carried-over remaining days for the current year. Only
+     * `carry_over_remaining` is reset; the annual bucket is untouched.
+     *
+     * @return int Number of balance rows that were expired.
+     */
+    public function expireCarryOver(): int
+    {
+        return LeaveBalance::query()
+            ->where('year', (int) now()->year)
+            ->where('carry_over_remaining', '>', 0)
+            ->update([
+                'carry_over_remaining' => 0,
+                'carry_over_expired_at' => now(),
+                'updated_at' => now(),
+            ]);
+    }
+
+    /**
      * The balance row of the current year. A missing row is created with
      * zero values, so a user without an HRD quota cannot take leave yet.
      */

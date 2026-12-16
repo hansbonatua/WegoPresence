@@ -302,7 +302,7 @@ class UserController extends Controller
     /**
      * The leave balance of a user for the current year, shaped for the form.
      *
-     * @return array{carry_over_days: int, annual_quota_days: int}|null
+     * @return array{carry_over_days: int, annual_quota_days: int, carry_over_remaining: int, annual_remaining: int}|null
      */
     private function leaveBalance(User $user): ?array
     {
@@ -317,6 +317,8 @@ class UserController extends Controller
         return [
             'carry_over_days' => $balance->carry_over_days,
             'annual_quota_days' => $balance->annual_quota_days,
+            'carry_over_remaining' => $balance->carry_over_remaining,
+            'annual_remaining' => $balance->annual_remaining,
         ];
     }
 

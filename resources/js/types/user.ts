@@ -48,6 +48,8 @@ export type UserResource = {
 export type UserLeaveBalance = {
     carry_over_days: number;
     annual_quota_days: number;
+    carry_over_remaining: number;
+    annual_remaining: number;
 };
 
 export type UserFilters = {

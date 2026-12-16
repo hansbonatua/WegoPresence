@@ -66,6 +66,20 @@ Sistem manajemen kehadiran (attendance) karyawan berbasis web.
 - Leave / Permission / Sick Leave / Attendance Complaint (model + migration + tampil di aktivitas dashboard)
 - Office management (kota, jam kerja `start_time`/`end_time`)
 
+## Scheduled Tasks
+
+### Expire Carry Over Leave
+
+Sisa cuti hangus otomatis setiap 1 Juli 00:00 WIB.
+
+Manual run: `php artisan leave:expire-carry-over`
+
+**Production (wajib):** tambahkan cron di server:
+
+```cron
+* * * * * cd /path-to-project && php artisan schedule:run >> /dev/null 2>&1
+```
+
 ## Development
 
 ```bash
